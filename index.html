@@ -1444,8 +1444,7 @@ async function ttFree(system, messages, signal) {
   }
   throw new Error('The free tutor is busy — press Try again in a minute.');
 }
-async function ttAsk(system, messages, freeSystem, plain) {
-  const signal = AbortSignal.timeout(45_000);
+async function ttAsk(system, messages, freeSystem, plain, signal = AbortSignal.timeout(45_000)) {
   const key = lsGet('ub.key', ''); if (!key) return ttFree(freeSystem, plain, signal);
   for (let i = 0; i < 4; i++) {
     let r, j;
@@ -1652,6 +1651,26 @@ async function ttMacMark(s, imgs) {
   if (r.ok && (await r.json()).imgs?.length === imgs.length) return false;
   throw new Error('The Mac may still be marking your photo. Wait for its reply to sync before trying again.');
 }
+function tutorVisibleCheck(text) {
+  // Some saved replies ask the question in Markdown without the structured block.
+  const lines = text.replace(/```[\s\S]*?(?:```|$)/g, '').split('\n');
+  const heading = /^(?:#{1,6}\s+)?(?:\*\*)?(?:questions?|quick check|question for you)(?:\*\*)?\s*[:?]?\s*(?:\*\*)?$/i;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!heading.test(lines[i].trim())) continue;
+    const parts = [];
+    for (const line of lines.slice(i + 1)) {
+      const item = line.trim();
+      if (/^(?:#{1,6}\s|\*\*[^*]+\*\*$|---+$|(?:\*\*)?Source:)/i.test(item)) break;
+      if (item) parts.push(item);
+    }
+    const question = parts.join('\n').replace(/^[-*]\s+(?=[^\n]*$)/, '');
+    if (question && question.length <= 1600 && !/^[*_-]*(?:none\b|no questions\b|please upload\b)/i.test(question)) {
+      return { question, options: [] };
+    }
+    return null;
+  }
+  return null;
+}
 function tutorBacktrack(text) {
   return /\b(?:go|take me|step) back(?: over| to| (?:one|a|1) step)?\b|^\W*(?:please )?(?:continue|start|restart|teach me) (?:teaching me )?from\b/i.test(text);
 }
@@ -1661,8 +1680,7 @@ function tutorNotesOnly(text) {
 function ttActiveCheck(s) {
   const latest = [...s.msgs].reverse().find(m => m.role === 'assistant');
   if (!latest) return null;
-  if (Object.hasOwn(latest, 'checkpoint')) return latest.checkpoint;
-  return ttReadCheck(latest.text);
+  return latest.checkpoint || ttReadCheck(latest.text) || tutorVisibleCheck(latest.text);
 }
 function ttReadCheck(text) {
   const block = [...text.matchAll(/```question[^\n]*\n([\s\S]*?)```/g)].pop();
@@ -1702,17 +1720,33 @@ async function ttSend(text, retry) {
       ? 'Answer the clarification in Notes only. Omit questions and progress boilerplate.'
       : move ? 'Go to the requested step and drop the old check.'
       : hint ? 'Give one hint and keep this same check open.'
-      : 'Follow the latest request and only mark an actual answer.') +
+      : pending
+        ? 'Treat a tentative reply such as “GPa?” as an answer. Mark it first with ✅ Correct, ⚠️ Partial or ❌ Incorrect and the grading marker. Then give one targeted correction or a fresh check. Stay on the active exercise. Do not switch to a notes recap.'
+        : 'When teaching a revision step, end with one concrete question. Answer direct clarifications briefly.') +
       (pending ? '\nActive exercise: ' + JSON.stringify(pending) : '');
     const profile = (await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
     if (owner !== browserStudyOwner) return;
     if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') { ttRender(true); ttReveal(); } return; }
     if (owner !== browserStudyOwner) return;
-    const rawReply = await ttAsk(studyMarkRule + flow + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key, msgs, studyMarkRule + flow + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key, plain);
+    const system = studyMarkRule + flow + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key;
+    const freeSystem = studyMarkRule + flow + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key;
+    const signal = AbortSignal.timeout(45_000);
+    const marking = pending && !move && !notesOnly && !hint &&
+      !(!imgs.length && /^(?:why|how|what|can|could|explain|show me)\b/i.test(query));
+    const verdict = reply => reply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase();
+    let rawReply = await ttAsk(system, msgs, freeSystem, plain, signal);
     if (owner !== browserStudyOwner) return;
+    if (marking && !verdict(rawReply) && !signal.aborted) {
+      const correction = '\n[Mark my answer to the open check first. Give one targeted follow-up and the grading marker.]';
+      const corrected = await ttAsk(system + correction, msgs, freeSystem + correction, plain, signal);
+      if (owner !== browserStudyOwner) return;
+      if (!verdict(corrected)) throw new Error('The tutor missed your answer. Press Try again to mark it.');
+      rawReply = corrected;
+    }
     const t = recordTutorFeedback(s,n,rawReply);
-    const grade = !move && !notesOnly && !hint ? rawReply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase() : '';
-    const checkpoint = notesOnly ? null : (hint || grade === 'attempt') && pending ? pending : ttReadCheck(t);
+    const grade = !move && !notesOnly && !hint ? verdict(rawReply) : '';
+    const offered = ttReadCheck(t) || tutorVisibleCheck(t);
+    const checkpoint = notesOnly ? null : hint ? pending : offered || (grade === 'attempt' ? pending : null);
     const reply = notesOnly || hint ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
     const cleaned = reply.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Question for you|Quick check)[:?]?(?:\*\*)?\s*(?=\n(?:\s*\n)*(?:---|(?:\*\*)?Source:)|\s*$)/gim, '').trim();
     const current = ttSessions()[s.id] || s;
