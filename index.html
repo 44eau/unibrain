@@ -1521,8 +1521,19 @@ async function ttDrawMermaid(root) {
   }
 }
 function ttBlock(i, off) { const re = /```[a-zA-Z]*[^\n]*\n([\s\S]*?)```/y; re.lastIndex = off; const m = re.exec((ttSessions()[TT.sid].msgs[i] || {}).text || ''); return m ? m[1] : ''; }
-function ttMsgHTML(s, m, i) {
+function readNumberedTutorQuestion(m) {
+  return m.checkpoint || ttReadCheck(m.text) || tutorVisibleCheck(m.text);
+}
+function saveTutorQuestionHistory(remote) {
+  const saved = loadPersonal('ub.tutorQuestions');
+  const history = tutorQuestionHistory(ttSessions(), tutorMergeQuestionHistory(saved, remote), readNumberedTutorQuestion);
+  if (JSON.stringify(saved) !== JSON.stringify(history)) savePersonal('ub.tutorQuestions', history);
+  return history;
+}
+function ttMsgHTML(s, m, i, numbers) {
   if (m.role === 'user') return `<div class="tmsg me">${esc(m.text)}${(m.imgs || (m.img ? [''] : [])).length ? `<div class="timgs">${(m.imgs || []).map(src => `<img src="data:image/jpeg;base64,${src}" alt="Attached working">`).join('')}</div><div class="meta">📷 ${(m.imgs || []).length || 1} photo${(m.imgs || []).length === 1 ? '' : 's'} attached</div>` : ''}</div>`;
+  const check = numbers?.length ? readNumberedTutorQuestion(m) : null;
+  if (check && tutorVisibleCheck(m.text)) m = { ...m, text: tutorWithoutVisibleQuestion(m.text) };
   const last = i === s.msgs.length - 1, answered = s.msgs.slice(i + 1).some(x => x.role === 'user');
   const re = /```([a-zA-Z]*)[^\n]*\n([\s\S]*?)```/g; let h = '', pos = 0, mt;
   while ((mt = re.exec(m.text))) {
@@ -1533,7 +1544,7 @@ function ttMsgHTML(s, m, i) {
     else if (kind === 'question') {
       let q = null; try { q = JSON.parse(src); } catch {}
       if (q && Array.isArray(q.options) && q.options.length) h += last && !TT.busy ? `<div class="row" style="margin-top:12px">${q.options.slice(0, 4).map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : `<div class="meta" style="margin-top:6px">Options: ${q.options.map(esc).join(' · ')}</div>`;
-      else if (typeof q?.question === 'string' && q.question.trim() && !m.text.slice(0, mt.index).includes(q.question.trim())) h += ttMd(q.question);
+      else if (!check && typeof q?.question === 'string' && q.question.trim() && !m.text.slice(0, mt.index).includes(q.question.trim())) h += ttMd(q.question);
     }
     else if (kind === 'markscheme') h += answered ? `<details style="margin:8px 0"><summary>Mark scheme</summary><pre class="tcode">${esc(src)}</pre></details>` : '<div class="tcode" style="white-space:normal">🔒 Mark scheme hidden until you send your answers.</div>';
     else if (kind === 'latex' || kind === 'tex') h += `<div style="margin:8px 0"><b>Practice paper</b> <button class="chip sm" data-ttcopy="${key}">Copy</button> <button class="chip sm" data-ttdl="${key}">Download .tex</button><pre class="tcode">${esc(src)}</pre></div>`;
@@ -1542,10 +1553,11 @@ function ttMsgHTML(s, m, i) {
   }
   const q = m.checkpoint;
   const body = h + ttMd(m.text.slice(pos));
-  const pending = last && q?.question && !m.text.includes(q.question)
-    ? '<p><b>Quick check</b></p>' + ttMd(q.question) + (!TT.busy && q.options?.length
-      ? '<div class="row">' + q.options.map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '') : '';
-  return `<div class="tmsg ai">${body + pending}</div>`;
+  const pending = last && q?.question && !m.text.includes(q.question) && !check
+    ? '<p><b>Quick check</b></p>' + ttMd(q.question) : '';
+  const choices = last && !TT.busy && q?.options?.length && !/```question\b/.test(m.text)
+    ? '<div class="row">' + q.options.map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '';
+  return `<div class="tmsg ai">${body + (check ? tutorLabelledQuestion(check.question, numbers, ttMd) : '') + pending + choices}</div>`;
 }
 let tutorBrainCache;
 async function tutorBrainContext(session) {
@@ -1651,6 +1663,84 @@ async function ttMacMark(s, imgs) {
   if (r.ok && (await r.json()).imgs?.length === imgs.length) return false;
   throw new Error('The Mac may still be marking your photo. Wait for its reply to sync before trying again.');
 }
+/* Personal tutor question history. The synced ledger contains fingerprints, never question text. */
+function tutorQuestionParts(question) {
+  const text = question.trim().replace(/\s+(?=\(\d+\)\s|\d+[.)]\s)/g, '\n');
+  const numbered = /^\s*(?:\(\d+\)|\d+[.)]|\([a-z]\)|[a-z][.)]|[-*•])\s+/i;
+  const parts = [];
+  for (const line of text.split('\n').filter(line => line.trim())) {
+    if (!parts.length || numbered.test(line)) parts.push(line.trim().replace(numbered, ''));
+    else parts[parts.length - 1] += '\n' + line.trim();
+  }
+  return parts;
+}
+function tutorQuestionFingerprint(part) {
+  const text = part.toLowerCase().replace(/[\s?!.,*_`]/gu, '');
+  let hash = 2166136261;
+  for (const c of text) hash = Math.imul(hash ^ c.codePointAt(0), 16777619);
+  return (hash >>> 0).toString(36);
+}
+function tutorQuestionHistory(sessions, saved, readQuestion) {
+  const history = { ...saved };
+  for (const s of Object.values(sessions)) {
+    const old = history[s.id];
+    const turns = { ...old?.turns };
+    for (const [i, message] of (s.msgs || []).entries()) {
+      if (message.role !== 'assistant') continue;
+      const index = (s.msgOffset || 0) + i;
+      if (turns[index]) continue;
+      const question = readQuestion(message)?.question;
+      if (question) turns[index] = [message.questionAt || (s.created || 0) + index / 1000,
+        tutorQuestionParts(question).map(tutorQuestionFingerprint)];
+      else if (message.brainGrade === 'solved') turns[index] = [message.questionAt || (s.created || 0) + index / 1000, []];
+    }
+    if (Object.keys(turns).length) history[s.id] = { mod: s.mod, turns };
+  }
+  return history;
+}
+function tutorMergeQuestionHistory(local, remote) {
+  const merged = { ...local };
+  for (const [id, session] of Object.entries(remote || {})) {
+    if (!session || typeof session.mod !== 'string' || !session.turns || typeof session.turns !== 'object') continue;
+    merged[id] = { mod: session.mod, turns: { ...session.turns, ...merged[id]?.turns } };
+  }
+  return merged;
+}
+function tutorQuestionNumbers(history, session) {
+  const events = [];
+  for (const [id, entry] of Object.entries(history)) {
+    if (entry.mod !== session.mod) continue;
+    for (const [index, turn] of Object.entries(entry.turns)) {
+      if (Array.isArray(turn) && Number.isFinite(turn[0]) && Array.isArray(turn[1]))
+        events.push({ id, index: +index, time: turn[0], parts: turn[1] });
+    }
+  }
+  events.sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : a.index - b.index));
+  const previous = new Map(), numbers = {};
+  let count = 0;
+  for (const { id, index, parts } of events) {
+    const last = previous.get(id) || new Map(), current = new Map();
+    const labels = parts.map(part => {
+      const number = last.get(part) || ++count;
+      current.set(part, number);
+      return number;
+    });
+    previous.set(id, current);
+    if (id === session.id) numbers[index - (session.msgOffset || 0)] = labels;
+  }
+  return numbers;
+}
+function tutorLabelledQuestion(question, numbers, markdown) {
+  const parts = tutorQuestionParts(question);
+  if (!numbers?.length || numbers.length !== parts.length) return markdown(question);
+  return parts.map((part, i) =>
+    '<p><strong>Question ' + numbers[i] + '</strong></p>' + markdown(part)).join('');
+}
+function tutorWithoutVisibleQuestion(text) {
+  // Preserve the rest of the reply, including its source and any figures.
+  return text.replace(/^[ \t]*(?:#{1,6}\s+)?(?:\*\*)?(?:questions?|quick check|question for you)(?:\*\*)?\s*[:?]?(?:\*\*)?[ \t]*\n(?:(?!^[ \t]*(?:#{1,6}\s|\*\*[^*\n]+\*\*[ \t]*$|---+$|(?:\*\*)?Source:|```))[^\n]*(?:\n|$))*/gim, block => block.replace(/[^\n]/g, ' '));
+}
+
 function tutorVisibleCheck(text) {
   // Some saved replies ask the question in Markdown without the structured block.
   const lines = text.replace(/```[\s\S]*?(?:```|$)/g, '').split('\n');
@@ -1683,11 +1773,17 @@ function ttActiveCheck(s) {
   return latest.checkpoint || ttReadCheck(latest.text) || tutorVisibleCheck(latest.text);
 }
 function ttReadCheck(text) {
-  const block = [...text.matchAll(/```question[^\n]*\n([\s\S]*?)```/g)].pop();
-  try {
-    const q = JSON.parse(block?.[1] || 'null');
-    return typeof q?.question === 'string' && q.question.trim() ? q : null;
-  } catch { return null; }
+  for (const block of [...text.matchAll(/```(question|json)[^\n]*\n([\s\S]*?)```/gi)].reverse()) {
+    try {
+      const { question, options, bank } = JSON.parse(block[2]);
+      if (typeof question === 'string' && question.trim() && (Array.isArray(options) || block[1].toLowerCase() === 'question')) return {
+        question: question.trim().slice(0, 1000),
+        options: Array.isArray(options) ? options.filter(o => typeof o === 'string').slice(0, 4) : [],
+        bank: typeof bank === 'string' ? bank : ''
+      };
+    } catch {}
+  }
+  return null;
 }
 async function ttSend(text, retry) {
   const s = ttSessions()[TT.sid]; if (!s || TT.busy) return;
@@ -1755,8 +1851,8 @@ async function ttSend(text, retry) {
     const reply = notesOnly || hint ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
     const cleaned = reply.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Question for you|Quick check)[:?]?(?:\*\*)?\s*(?=\n(?:\s*\n)*(?:---|(?:\*\*)?Source:)|\s*$)/gim, '').trim();
     const current = ttSessions()[s.id] || s;
-    current.msgs.push({ role: 'assistant', text: cleaned || t, checkpoint, ...(grade ? { brainGrade: grade } : {}) });
-    current.updated = Date.now();
+    current.msgs.push({ role: 'assistant', text: cleaned || t, checkpoint, questionAt: Date.now(), ...(grade ? { brainGrade: grade } : {}) });
+    saveTutorQuestionHistory(); current.updated = Date.now();
     const st = [...t.matchAll(/```state[^\n]*\n([\s\S]*?)```/g)].pop(); if (st) s.state = st[1].trim();
     s.updated = Date.now(); ttSave(); TT.lastImgs = [];
   } catch (e) { if (owner !== browserStudyOwner) return; TT.err = (e && e.message) || 'The tutor could not answer.'; }
@@ -1851,10 +1947,11 @@ function ttRender(scroll) {
       ttSend(`Topic: ${topic}` + (prev ? `\n\nState block from my last session:\n${prev.state}` : ''));
     };
     main.querySelectorAll('[data-ttopen]').forEach(b => b.onclick = () => { TT.sid = b.dataset.ttopen; TT.err = ''; ttRender(true); });
-    main.querySelectorAll('[data-ttdel]').forEach(b => b.onclick = () => { if (!confirm('Delete this tutor session?')) return; delete T[b.dataset.ttdel]; ttSave(); ttRender(); });
+    main.querySelectorAll('[data-ttdel]').forEach(b => b.onclick = () => { if (!confirm('Delete this tutor session?')) return; saveTutorQuestionHistory(); delete T[b.dataset.ttdel]; ttSave(); ttRender(); });
   } else {
+    const numbered = tutorQuestionNumbers(saveTutorQuestionHistory(), s);
     main.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px"><div><b>${esc((MODS[s.mod] || {}).name || '')}</b> · ${esc(s.topic)}</div><span class="row" style="gap:6px"><button class="chip sm" id="ttStop" ${TT.busy || s.msgs.length < 2 ? 'disabled' : ''}>Stop &amp; set my paper</button><button class="chip sm" id="ttBack">← Sessions</button></span></div>
-      <div class="tchat">${s.msgs.map((m, i) => ttMsgHTML(s, m, i)).join('')}${TT.busy ? '<div class="tmsg ai meta">Tutor is thinking…</div>' : ''}${TT.err ? `<div class="tmsg ai" style="color:#ffaaa8">${esc(TT.err)} <button class="chip sm" id="ttRetry">Try again</button></div>` : ''}</div>
+      <div class="tchat">${s.msgs.map((m, i) => ttMsgHTML(s, m, i, numbered[i])).join('')}${TT.busy ? '<div class="tmsg ai meta">Tutor is thinking…</div>' : ''}${TT.err ? `<div class="tmsg ai" style="color:#ffaaa8">${esc(TT.err)} <button class="chip sm" id="ttRetry">Try again</button></div>` : ''}</div>
       <div class="tcomposer">${ttPhoneHTML()}<div class="tpreview">${TT.imgs.map((x,i)=>`<span class="tthumb"><img src="data:image/jpeg;base64,${x.thumb}" alt="Image ${i+1} preview"><button type="button" data-ttremove="${i}" aria-label="Remove image ${i+1}">×</button></span>`).join('')}</div><div class="tcomp" id="ttDrop"><label class="tadd" title="Add images" aria-label="Add images">+<input type="file" id="ttFile" accept="image/*" multiple hidden></label><button type="button" class="tadd" id="ttPhone" title="Send a photo from your phone" aria-label="Send a photo from your phone">📱</button><textarea id="ttIn" rows="1" placeholder="Reply… (Enter sends, Shift+Enter for a new line)">${esc(TT.draft)}</textarea><button class="tsend" id="ttSendB" aria-label="Send" title="Send" ${TT.busy ? 'disabled' : ''}>↑</button></div></div>`;
     const inp = $('#ttIn'), send = () => ttSend(inp.value);
     inp.oninput = () => { TT.draft = inp.value; inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; };
@@ -2135,13 +2232,26 @@ function wireCalendar(main) {
     if (changed) { savePT(); savePersonal('ub.plan.off', off); }
     return changed;
   }
-  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(Object.hasOwn(m, 'checkpoint') ? { checkpoint: m.checkpoint } : {}), ...(m.brainGrade ? { brainGrade: m.brainGrade } : {}), ...(m.mac ? { mac: m.mac } : {}) })) });
+  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgOffset: (s.msgOffset || 0) + Math.max(0, (s.msgs || []).length - 80), msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(Object.hasOwn(m, 'checkpoint') ? { checkpoint: m.checkpoint } : {}), ...(m.questionAt ? { questionAt: m.questionAt } : {}), ...(m.brainGrade ? { brainGrade: m.brainGrade } : {}), ...(m.mac ? { mac: m.mac } : {}) })) });
   function localTutor() { const T = ttSessions(), out = {}; Object.values(T).sort((a, b) => b.updated - a.updated).slice(0, 30).forEach(s => out[s.id] = slimSession(s)); return out; }
-  function applyTutor(remote) {
+  function applyTutor(remote, remoteHistory) {
+    const before = JSON.stringify(loadPersonal('ub.tutorQuestions'));
+    saveTutorQuestionHistory(remoteHistory);
     const T = ttSessions(); let changed = false;
-    for (const [id, r] of Object.entries(remote || {})) { const l = T[id]; if (!l || (r.updated || 0) > (l.updated || 0)) { T[id] = Object.assign({}, r, { msgs: (r.msgs || []).map((m, i) => l?.msgs[i]?.text === m.text ? { ...l.msgs[i], ...m } : m), digest: (l && l.digest) || (MODS[r.mod] ? ttDigest(MODS[r.mod], r.topic) : '') }); changed = true; } }
+    for (const [id, r] of Object.entries(remote || {})) {
+      const l = T[id];
+      if (l && (r.updated || 0) <= (l.updated || 0)) continue;
+      const offset = (r.msgOffset || 0) - (l?.msgOffset || 0);
+      const preserve = offset > 0 && l?.msgs.length >= offset;
+      const msgs = [...(preserve ? l.msgs.slice(0, offset) : []), ...(r.msgs || []).map((m, i) => {
+        const local = l?.msgs[i + offset];
+        return local?.text === m.text ? { ...local, ...m } : m;
+      })];
+      T[id] = { ...r, msgs, msgOffset: preserve ? l.msgOffset || 0 : r.msgOffset || 0, digest: l?.digest || (MODS[r.mod] ? ttDigest(MODS[r.mod], r.topic) : '') };
+      changed = true;
+    }
     if (changed) savePersonal('ub.tutor', T);
-    return changed;
+    return changed || before !== JSON.stringify(saveTutorQuestionHistory());
   }
   let busy = false;
   async function pull() {
@@ -2150,7 +2260,7 @@ function wireCalendar(main) {
       const account = studyAccount();
       const r = await post('/sync/get', { ...account, keys: ['plan', 'tutor'] });
       if (studyAccount()?.player_id !== account.player_id) return;
-      const a = r.plan ? applyPlan((r.plan.value || {}).ticks || {}) : false, b = r.tutor ? applyTutor((r.tutor.value || {}).sessions || {}) : false;
+      const a = r.plan ? applyPlan((r.plan.value || {}).ticks || {}) : false, b = r.tutor ? applyTutor(r.tutor.value?.sessions || {}, r.tutor.value?.questionHistory) : false;
       if ((a && location.hash === '#calendar') || (b && location.hash === '#tutor' && !TT.busy)) render();
     } catch (e) { console.warn('sync pull', e.message); } finally { busy = false; }
   }
@@ -2161,8 +2271,8 @@ function wireCalendar(main) {
       const r = await post('/sync/get', { ...account, keys: [key] });
       if (studyAccount()?.player_id !== account.player_id) return;
       if (key === 'plan') { const rem = ((r.plan || {}).value || {}).ticks || {}; applyPlan(rem); await post('/sync/put', { ...account, key, value: { ticks: Object.assign({}, rem, localPlan()) } }); }
-      else { const rem = ((r.tutor || {}).value || {}).sessions || {}; applyTutor(rem); const loc = localTutor(); const all = Object.assign({}, rem); for (const [id, s] of Object.entries(loc)) if (!all[id] || (s.updated || 0) >= (all[id].updated || 0)) all[id] = s;
-        const keep = Object.values(all).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 30); await post('/sync/put', { ...account, key, value: { sessions: Object.fromEntries(keep.map(s => [s.id, s])) } }); }
+      else { const rem = ((r.tutor || {}).value || {}).sessions || {}; applyTutor(rem, r.tutor?.value?.questionHistory); const loc = localTutor(); const all = Object.assign({}, rem); for (const [id, s] of Object.entries(loc)) if (!all[id] || (s.updated || 0) >= (all[id].updated || 0)) all[id] = s;
+        const keep = Object.values(all).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 30); await post('/sync/put', { ...account, key, value: { sessions: Object.fromEntries(keep.map(s => [s.id, s])), questionHistory: saveTutorQuestionHistory() } }); }
     } catch (e) { console.warn('sync push', e.message); }
   }
   const timers = {}; window.ubSyncSoon = key => {
