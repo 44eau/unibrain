@@ -1448,6 +1448,10 @@ async function ttAsk(system, messages, freeSystem, plain) {
   }
   throw new Error('The API is busy right now — press Try again in a minute.');
 }
+// bare maths outside \( \): σ_y, V_out, x^2 -> real sub/superscripts (single-letter base, so Tutorial_1 or snake_case stay as typed)
+const subSup = s => s.split(/(`[^`\n]+`)/).map((p, i) => i % 2 ? p : p
+  .replace(/(?<![A-Za-z0-9_])([A-Za-zα-ωΑ-Ω])_(?:\{([^}\n]{1,20})\}|([A-Za-z0-9]{1,5}))(?![A-Za-z0-9_])/g, (m, b, g, w) => `${b}<sub>${g || w}</sub>`)
+  .replace(/(?<=[A-Za-z0-9α-ωΑ-Ω)])\^(?:\{([^}\n]{1,20})\}|([-−+]?[A-Za-z0-9.]{1,4}))/g, (m, g, w) => `<sup>${g || w}</sup>`)).join('');
 function ttMd(t) {
   const math = [];
   t = t.replace(/`[^`\n]*`|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<![\\$])\$(?![$\s])([^$`\n]+?)(?<![\\\s])\$(?![\d$])/g, (match, display, inline) => {
@@ -1455,7 +1459,7 @@ function ttMd(t) {
     math.push(display !== undefined ? '\\[' + display.trim() + '\\]' : inline !== undefined ? '\\(' + inline + '\\)' : match);
     return '\u0000' + (math.length - 1) + '\u0000';
   });
-  const h = esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+  const h = subSup(esc(t)).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>');
   const out = [], lines = h.split('\n'); let list = null;
   const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(x => x.trim());
   for (let i = 0; i < lines.length; i++) {
