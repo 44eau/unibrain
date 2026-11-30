@@ -1942,6 +1942,10 @@ function tutorBacktrack(text) {
 function tutorNotesOnly(text) {
   return /\b(?:taking|writing|copying) (?:my |the )?notes\b|\b(?:notes only|no (?:quiz|quick check|questions))\b/i.test(text);
 }
+// a bare "okay" / "thanks" is not an answer: it must never be marked
+function tutorAck(text) {
+  return /^(?:\W*(?:ok(?:ay)?|k|thanks?|thank you|thx|ty|cheers|got it|cool|alright|all right|nice|great|i see|makes sense|understood|noted)\b)+\W*$/i.test(String(text).trim());
+}
 function ttActiveCheck(s) {
   const latest = [...s.msgs].reverse().find(m => m.role === 'assistant');
   if (!latest) return null;
@@ -1985,6 +1989,7 @@ async function ttSend(text, retry) {
     const notesOnly = !imgs.length && tutorNotesOnly(query);
     const move = !imgs.length && (tutorBacktrack(query) || /^(?:please )?(?:move on|switch (?:to|topics)|new topic|skip\b)/i.test(query));
     const hint = !imgs.length && /\b(?:hint|help with this question)\b/i.test(query);
+    const ack = !imgs.length && tutorAck(query);
     const pending = move || notesOnly ? null : ttActiveCheck(s);
     const manualCourse = !imgs.length && !notesOnly && tutorWantsCourseCheck(query);
     const courseSessions = ttSessions();
@@ -1995,8 +2000,9 @@ async function ttSend(text, retry) {
       ? 'Answer the clarification in Notes only. Omit questions and progress boilerplate.'
       : move ? 'Go to the requested step and drop the old check.'
       : hint ? 'Give one hint and keep this same check open.'
+      : ack ? 'The student only acknowledged your last message. It is not an answer. Do not mark anything, do not reveal the solution, and give no grading marker. In one or two lines, point back to the active exercise and wait.'
       : pending
-        ? 'Treat a tentative reply such as “GPa?” as an answer. Mark it first with ✅ Correct, ⚠️ Partial or ❌ Incorrect and the grading marker. Then give one targeted correction or a fresh check. Stay on the active exercise. Do not switch to a notes recap.'
+        ? 'Mark only this latest student message and any photo attached to it; earlier student messages answered earlier checks and must not be marked again. Treat a tentative reply such as “GPa?” as an answer. Mark it first with ✅ Correct, ⚠️ Partial or ❌ Incorrect and the grading marker. Then give one targeted correction or a fresh check. Stay on the active exercise. Do not switch to a notes recap.'
         : 'When teaching a revision step, end with one concrete question. Answer direct clarifications briefly.') +
       (pending ? '\nActive exercise: ' + JSON.stringify(pending) : '') + tutorCourseFeedbackRule(pending) + tutorCourseEvidence(courseSessions, s.mod);
     const orderQuery = !imgs.length && tutorTransitionQuery(query, s.msgs);
@@ -2020,7 +2026,7 @@ async function ttSend(text, retry) {
       plain.at(-1).text += '\n\nActive exercise to mark, using its original labels: ' + pending.question;
       msgs.at(-1).content.find(part => part.type === 'text').text += '\n\nActive exercise to mark, using its original labels: ' + pending.question;
     }
-    const marking = !orderRequest && !manualCourse && pending && !move && !notesOnly && !hint &&
+    const marking = !orderRequest && !manualCourse && pending && !move && !notesOnly && !hint && !ack &&
       !(!imgs.length && /^(?:why|how|what|can|could|explain|show me)\b/i.test(query));
     const verdict = reply => {
       const marker = reply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase();
@@ -2032,22 +2038,22 @@ async function ttSend(text, retry) {
       : await ttAsk(system, msgs, freeSystem, plain, signal));
     if (owner !== browserStudyOwner) return;
     if (marking && !verdict(rawReply) && !tutorPhotoUnclear(rawReply, imgs) && !signal.aborted) {
-      const correction = '\n[Mark my answer to the open check first. Give one targeted follow-up and the grading marker.]';
+      const correction = '\n[Mark my answer to the open check first, using only my latest message and any photo attached to it. Give one targeted follow-up and the grading marker.]';
       const corrected = await ttAsk(system + correction, msgs, freeSystem + correction, plain, signal);
       if (owner !== browserStudyOwner) return;
       if (!verdict(corrected) && !tutorPhotoUnclear(corrected, imgs)) throw new Error('The tutor missed your answer. Press Try again to mark it.');
       rawReply = corrected;
     }
-    const t = recordTutorFeedback(s,n,tutorPhotoUnclear(rawReply, imgs) ? tutorWithoutGrade(rawReply) : rawReply);
-    const grade = !orderRequest && !tutorPhotoUnclear(rawReply, imgs) && !manualCourse && !move && !notesOnly && !hint && (!pending?.course || marking) ? verdict(rawReply) : '';
+    const t = recordTutorFeedback(s,n,tutorPhotoUnclear(rawReply, imgs) || ack ? tutorWithoutGrade(rawReply) : rawReply);
+    const grade = !orderRequest && !tutorPhotoUnclear(rawReply, imgs) && !manualCourse && !move && !notesOnly && !hint && !ack && (!pending?.course || marking) ? verdict(rawReply) : '';
     const lastAssistant = s.msgs.slice().reverse().find(m => m.role === 'assistant');
     const courseResult = tutorCourseResult(pending, grade, lastAssistant?.courseHelp);
     const course = manualCheck || (grade === 'solved' && pending && !pending.course
       ? tutorPickCourseCheck(courseSessions, s, ttCourseBank(s.mod), pending.question, false) : null);
     const offered = ttReadCheck(t) || tutorVisibleCheck(t);
     const keepCourse = pending?.course && !notesOnly && !move && grade !== 'solved';
-    const checkpoint = course || (notesOnly ? null : orderRequest || hint || keepCourse || manualCourse || tutorPhotoUnclear(rawReply, imgs) ? pending : offered || (grade === 'attempt' ? pending : null));
-    let reply = notesOnly || hint || course || keepCourse ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
+    const checkpoint = course || (notesOnly ? null : orderRequest || hint || ack || keepCourse || manualCourse || tutorPhotoUnclear(rawReply, imgs) ? pending : offered || (grade === 'attempt' ? pending : null));
+    let reply = notesOnly || hint || ack || course || keepCourse ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
     if (course || keepCourse) reply = tutorWithoutVisibleQuestion(reply).trim();
     if (course) reply += '\n\n**Course practice** · ' + course.course;
     const cleaned = reply.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Question for you|Quick check)[:?]?(?:\*\*)?\s*(?=\n(?:\s*\n)*(?:---|(?:\*\*)?Source:)|\s*$)/gim, '').trim();
