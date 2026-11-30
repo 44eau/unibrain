@@ -355,6 +355,10 @@ nav a:hover,nav a.on:hover{background:none;color:var(--text);border-bottom-color
 .gl-check li+li{margin-top:12px}
 .gl-check summary{cursor:pointer;min-height:44px;align-content:center}
 .gl-question canvas,.gl-question svg{max-width:100%;height:auto}
+#activityNotice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin:8px 0 12px;color:var(--mute);font-size:13px}
+#activityNotice[hidden]{display:none}
+#activityNotice p{margin:0;flex:1 1 320px}
+#activityToggle{min-height:36px;white-space:normal}
 </style>
 </head>
 <body>
@@ -365,6 +369,10 @@ nav a:hover,nav a.on:hover{background:none;color:var(--text);border-bottom-color
     <div class="sub" id="sub"></div>
   </header>
   <nav id="nav"></nav>
+  <aside id="activityNotice" aria-label="Website activity reporting" hidden>
+    <p><b>Website activity.</b> The site owner can see your display name and current section for up to five minutes after your last update. Guests are counted anonymously. Daily totals by section are kept for 30 days. <span id="activityOff" hidden>Reporting is off in this browser.</span></p>
+    <button class="chip" id="activityToggle" type="button">Turn off activity reporting</button>
+  </aside>
   <input class="search" id="q" placeholder="Search every unit, definition and formula…" autocomplete="off">
   <main id="main"><div class="empty">Loading notes…</div></main>
   <footer class="foot">
@@ -639,6 +647,7 @@ const UNITS = {};
 function render() {
   nav();
   const h = location.hash.slice(1) || 'home', q = $('#q').value.trim(), main = $('#main');
+  window.ubActivitySection?.(h, q.length >= 2);
   if ((h === 'quiz' || h === 'leaderboard') && !welcome.done) { welcome.done = true; setTimeout(welcome, 400); }   // ask for a leaderboard name only when it's relevant
   if (q.length < 2 && h === 'calendar') { main.innerHTML = calendarView(); typeset(main); wireCalendar(main); return; }
   if (q.length < 2 && h === 'quiz') return renderQuizMain();
@@ -1895,7 +1904,7 @@ function wireCalendar(main) {
     const $b = q => box.querySelector(q), pinOk = v => /^\d{4,6}$/.test(v);
     $b('#aLater').onclick = () => { put('ub.skip', Date.now()); box.remove(); };
     $b('#aSwap') && ($b('#aSwap').onclick = () => openAccount(mode === 'join' ? 'login' : 'join'));
-    $b('#aOut') && ($b('#aOut').onclick = () => { if (!confirm('Sign out on this browser? Your account stays saved; sign back in with your name and PIN.')) return; ['ub.pid', 'ub.lbtok', 'ub.reg', 'ub.name', 'ub.pinset'].forEach(k => { try { localStorage.removeItem(k); } catch {} }); location.reload(); });
+    $b('#aOut') && ($b('#aOut').onclick = async () => { if (!confirm('Sign out on this browser? Your account stays saved; sign back in with your name and PIN.')) return; ['ub.pid', 'ub.lbtok', 'ub.reg', 'ub.name', 'ub.pinset'].forEach(k => { try { localStorage.removeItem(k); } catch {} }); await window.ubEndActivityVisit?.(); location.reload(); });
     $b('#aGo').onclick = async () => {
       const b = $b('#aGo'), pin = ($b('#aPin').value || '').trim(), name = (($b('#aName') || {}).value || '').trim().replace(/\s+/g, ' ');
       if (!pinOk(pin)) { toast('The PIN must be 4 to 6 digits'); return; }
@@ -2966,6 +2975,100 @@ window.createGuidedLearn = function createGuidedLearn(adapter) {
     onGrade(ok) { studyEvent(ok ? 'solved' : 'attempt', 'web_tutor_gl' + crypto.randomUUID()); }
   });
   window.ubGuided = guide;
+})();
+</script>
+<script>
+(() => {
+  const key = 'ub.activity.off';
+  const notice = document.getElementById('activityNotice');
+  const toggle = document.getElementById('activityToggle');
+  const sectionNames = {
+    home: 'Home', modules: 'Notes', calendar: 'Plan & exams', quiz: 'Quiz', lab: 'Circuit lab',
+    formulas: 'Formulas', learn: 'Learn', tutor: 'Tutor', leaderboard: 'Leaderboard', key: 'Notes',
+  };
+  let off = false, visit, section, lastSent, lastInput = Date.now(), timer;
+  let pending = Promise.resolve();
+  const storedOff = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+  const account = () => {
+    const signedIn = studyAccount();
+    try { return localStorage.getItem('ub.lbtok') === signedIn?.token ? signedIn : null; } catch { return null; }
+  };
+
+  async function report(body) {
+    try {
+      const response = await fetch(TT_RELAY + '/activity/heartbeat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true, signal: AbortSignal.timeout(6000),
+      });
+      return response.ok;
+    } catch { return false; }
+  }
+
+  function pulse() {
+    if (off || !section || document.hidden || Date.now() - lastInput > 120000) return;
+    const current = visit ||= crypto.randomUUID();
+    const currentSection = section, signedIn = account();
+    const signature = currentSection + ':' + (signedIn?.player_id || '');
+    if (lastSent?.signature === signature && Date.now() - lastSent.at < 45000) return;
+    lastSent = { signature, at: Date.now() };
+    pending = pending.then(() => {
+      if (off || visit !== current || document.hidden || section !== currentSection) {
+        if (lastSent?.signature === signature) lastSent = null;
+        return;
+      }
+      return report({ visit: current, section: currentSection, ...signedIn });
+    });
+  }
+
+  function endVisit() {
+    const old = visit;
+    visit = lastSent = null;
+    if (old) pending = pending.then(() => report({ visit: old, section: null }));
+    return pending;
+  }
+
+  function setOff(value) {
+    off = value;
+    toggle.textContent = off ? 'Turn on activity reporting' : 'Turn off activity reporting';
+    document.getElementById('activityOff').hidden = !off;
+    if (off) endVisit();
+    else { lastInput = Date.now(); pulse(); }
+  }
+
+  window.ubActivitySection = (route, searching) => {
+    const next = searching || (route.startsWith('m') && Object.hasOwn(MODS, route.slice(1)))
+      ? 'Notes' : Object.hasOwn(sectionNames, route) ? sectionNames[route] : 'Home';
+    if (next !== section) { section = next; lastInput = Date.now(); }
+    clearTimeout(timer);
+    timer = setTimeout(pulse, 300);
+  };
+  window.ubEndActivityVisit = endVisit;
+  toggle.addEventListener('click', () => {
+    const next = !off;
+    try { localStorage.setItem(key, next ? '1' : '0'); } catch {}
+    setOff(next);
+  });
+  addEventListener('storage', event => {
+    if (event.key === key || event.key === null) setOff(storedOff());
+    if (event.key === 'ub.lbtok' && !event.newValue) endVisit();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { lastInput = Date.now(); pulse(); }
+  });
+  for (const event of ['pointerdown', 'keydown', 'scroll', 'touchstart']) {
+    addEventListener(event, () => {
+      const wasIdle = Date.now() - lastInput > 120000;
+      lastInput = Date.now();
+      if (wasIdle) pulse();
+    }, { passive: true });
+  }
+  setInterval(pulse, 15000);
+  if (typeof crypto.randomUUID === 'function' && typeof AbortSignal.timeout === 'function') {
+    notice.hidden = false;
+    setOff(storedOff());
+  } else {
+    window.ubActivitySection = null;
+  }
 })();
 </script>
 </body>
