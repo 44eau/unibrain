@@ -190,7 +190,8 @@ a.exhome{display:block;text-decoration:none;color:inherit}
 .tcode{background:#0b0b14;border:1px solid var(--line);border-radius:10px;padding:10px;max-height:300px;overflow:auto;font-size:12px;white-space:pre;margin:6px 0}
 .tcomposer{position:sticky;bottom:0;z-index:5;background:linear-gradient(180deg,transparent,var(--bg) 18%);padding:16px 0 8px;max-width:820px;margin:auto}
 .tcomp{display:flex;gap:9px;align-items:flex-end;border:1px solid #ffffff2c;background:#171625;border-radius:25px;padding:8px 9px;box-shadow:0 8px 28px #0005}.tcomp textarea{margin:0;min-height:38px;max-height:180px;resize:none;border:0!important;background:transparent!important;box-shadow:none!important;padding:8px 2px;flex:1;line-height:1.45}.tcomp .tadd,.tcomp .tsend{width:38px;height:38px;border:0;border-radius:50%;display:grid;place-items:center;flex:none;font-size:22px;cursor:pointer}.tcomp .tadd{background:#ffffff12;color:inherit}.tcomp .tsend{background:#e87536;color:#fff;font-weight:700}.tcomp .tsend:disabled{opacity:.45;cursor:default}
-.tpreview{display:flex;gap:8px;overflow-x:auto;padding:8px 4px}.tpreview:empty{display:none}.tthumb{position:relative;flex:none}.tthumb img{width:64px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #ffffff35}.tthumb button{position:absolute;right:-5px;top:-6px;width:20px;height:20px;border:0;border-radius:50%;background:#29283a;color:#fff;cursor:pointer}
+.tpreview{display:flex;gap:8px;overflow-x:auto;padding:8px 4px}.tpreview:empty{display:none}
+.tphone{display:flex;gap:14px;align-items:flex-start;background:#171625;border:1px solid #ffffff2c;border-radius:16px;padding:12px;margin:0 0 8px}.tphone ol{margin:6px 0;padding-left:20px}.tqr{flex:none;width:150px;height:150px;background:#fff;border-radius:10px;padding:6px;display:grid;place-items:center;color:#333}.tqr svg{width:100%;height:100%}.tcomp .tadd#ttPhone{font-size:18px}@media(max-width:520px){.tphone{flex-direction:column;align-items:center}}.tthumb{position:relative;flex:none}.tthumb img{width:64px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #ffffff35}.tthumb button{position:absolute;right:-5px;top:-6px;width:20px;height:20px;border:0;border-radius:50%;background:#29283a;color:#fff;cursor:pointer}
 @media(max-width:620px){.tchat{gap:15px;margin:12px auto}.tmsg{font-size:14.5px}.tmsg.me{max-width:92%}.tcomposer{padding-top:12px}.tcomp{gap:6px;padding:7px}.tmsg table{font-size:12px}.tmsg th,.tmsg td{padding:5px}}
 
 /* figures on quiz questions + day-by-day plan */
@@ -1401,14 +1402,16 @@ function ttDigest0(m, topic) {
 const TT_RELAY = 'https://unibrain-tutor.unibrain.workers.dev';   // the Uni Brain tutor relay (Cloudflare Worker → Groq's free open models); set after deployment
 const TT_FREE_SYS = [
   "You are a patient one-to-one tutor for a first-year University of Glasgow engineering student, inside the Tutor tab of the Uni Brain revision website (a chat panel with no tools).",
-  "The student's first message names the topic. Teach it like this:",
-  "1. Start with one or two short questions to find out what they already know. Do not lecture first.",
-  "2. Teach ONE small step at a time in plain words, then show a short worked example using the course's notation and units.",
-  "3. After each step, ask ONE check question and stop. Wait for the answer before moving on.",
-  "4. If the answer is wrong, find the exact misunderstanding, explain it a different way, and ask a similar question.",
-  "5. Link each new idea to ones already covered. Point out common exam mistakes and unit traps.",
-  "6. When the topic is done, set three exam-style questions (easy to hard), then mark the student's answers step by step.",
-  "Keep each message short (under about 200 words). Be encouraging and never vague.",
+  "The student's first message names the topic. Assume they are starting from zero (they may not have studied it since the lecture) but finish at full exam depth. Teach it like this:",
+  "1. First message: ask one short question to find out what they already know, and give the plan as numbered steps (usually 3 to 5).",
+  "2. Teach ONE small step per message. Start it with a heading 'Step n of m: <title>'. Plain words and an everyday picture first, then the course's notation, then a short worked example with units. Use a small text sketch (beam, forces, circuit) in a code block when it helps.",
+  "3. End every teaching step with three headed parts: '### ✍️ Write this down' (short notes to copy, in one code block), '### 🧠 Memorise from it' (3 to 5 numbered facts or formulas; say which are simply learned and which can be worked out), and '### Quick check' (2 to 4 short questions, easy first, then one at exam level). Then stop and wait.",
+  "4. Mark like a strict examiner: each answer ✅ (fully right), ⚠️ (partly right: say exactly what is missing, e.g. units, sign, a step) or ❌, then 'Score: x/y'. Never mark a vague or half answer ✅.",
+  "5. For each ⚠️ or ❌: name the exact mistake, explain it again a different way (a new picture or analogy, not the same words), then ask a fresh similar question. Move on only when each point has come out right twice.",
+  "6. If they get the same step wrong again or say they are lost, break that step into smaller pieces: work one example line by line and ask them to write only the next line each time. Be warm and patient; mistakes are normal.",
+  "7. When the topic is done, set three exam-style questions (easy to hard) and mark the full working step by step.",
+  "Keep each message focused (under about 350 words). Be encouraging and never vague.",
+  "HELP WITH THIS WEBSITE: the student may not be confident with technology. If they mention a problem with the website, photos, signing in or an error, help calmly in short numbered steps, one action each, and ask what they see now. Facts: (a) To add a photo of working, press + beside the message box (on an iPad or phone this can open the camera), or drag the photo onto the box, or paste it. (b) To send a photo from a phone while using a computer, press the 📱 button beside the message box; a black-and-white square appears; open the phone's Camera app, point it at the square, tap the link that pops up, press 'Take or choose a photo'. The photo appears on the computer in a few seconds; then press ↑ to send it. If no link pops up, the phone's camera may need QR scanning switched on in its settings, or they can use a QR scanner app. (c) If a reply fails, press 'Try again'. If it says too many questions, wait 10 minutes. If a photo is too large, send one photo cropped to the working. (d) 'Sign in or join' at the top keeps progress and the leaderboard across devices. Never ask for passwords or PINs. If you are not sure how part of the website works, say so instead of guessing.",
   "FORMAT: Markdown. Maths inline as \\( ... \\) and on its own line as \\[ ... \\]. Never use $ signs.",
   "Multiple-choice check: write the question and options in the text, then end the message with one fenced block tagged question holding JSON, e.g. ```question\n{\"question\": \"...\", \"options\": [\"...\", \"...\", \"I don't know\"]}\n``` (plain text options, at most four, nothing after the block).",
   "Diagrams (free-body diagrams, circuits, beams): a fenced block tagged svg holding one complete <svg> with a viewBox (width at most 640), drawn for a dark background (light strokes such as #e9e7ff, #5ce1ff, #ffd60a), no scripts.",
@@ -1610,7 +1613,7 @@ async function ttSend(text, retry) {
     const plain = s.msgs.map((m, k) => ({ role: m.role, text: (m.text + ((m.imgs || (m.img ? [1] : [])).length && k < n - 1 ? '\n[Photo(s) of my working were attached here.]' : '')) || '…', imgs: k === n - 1 ? imgs : undefined }));
     const profile = (await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
     if (owner !== browserStudyOwner) return;
-    const rawReply = await ttAsk(studyMarkRule + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest, msgs, studyMarkRule + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 7000), plain);
+    const rawReply = await ttAsk(studyMarkRule + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest, msgs, studyMarkRule + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500), plain);
     if (owner !== browserStudyOwner) return;
     const t = recordTutorFeedback(s,n,rawReply);
     s.msgs.push({ role: 'assistant', text: t || '(no reply)' });
@@ -1619,6 +1622,61 @@ async function ttSend(text, retry) {
   } catch (e) { if (owner !== browserStudyOwner) return; TT.err = (e && e.message) || 'The tutor could not answer.'; }
   TT.busy = false;
   if (TT.sid === s.id && location.hash === '#tutor') ttRender(true);
+}
+async function ttAddFiles(files, note) {
+  const fs = [...files].filter(f => f.type.startsWith('image/'));
+  if (!fs.length) return;
+  let added = 0;
+  for (const f of fs) try {
+    const bmp = await createImageBitmap(f), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    let full = c.toDataURL('image/jpeg', .78).split(',')[1]; if (full.length > 1400000) full = c.toDataURL('image/jpeg', .55).split(',')[1];
+    const scale = Math.min(1, 240 / Math.max(c.width, c.height)), mini = document.createElement('canvas'); mini.width = Math.max(1, Math.round(c.width * scale)); mini.height = Math.max(1, Math.round(c.height * scale)); mini.getContext('2d').drawImage(c,0,0,mini.width,mini.height);
+    TT.imgs.push({ full, thumb: mini.toDataURL('image/jpeg', .48).split(',')[1] }); added++;
+  } catch { toast('One image could not be read'); }
+  ttRender(); toast(note || `${added} image${added === 1 ? '' : 's'} attached`);
+}
+/* Phone-to-computer photos: the computer shows a QR code with a random code; the phone page (phone.html) sends
+   photos under it through the relay, and the computer collects them here every few seconds for 15 minutes. */
+const TT_QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+function ttPhoneHTML() {
+  const p = TT.phone; if (!p || !p.open || Date.now() > p.until) return '';
+  return `<div class="tphone"><div class="tqr" id="ttQr">${p.svg || '<span class="meta">Making the code…</span>'}</div><div style="min-width:0"><b>Send a photo from your phone</b><ol><li>Open your phone's <b>Camera</b> and point it at this square.</li><li>Tap the link that pops up.</li><li>Press <b>📷 Take or choose a photo</b>.</li></ol><p class="meta">The photo appears here in a few seconds. Then press ↑ to send it to the tutor. No phone camera link? Type <b>help with photos</b> to the tutor.</p><button type="button" class="chip sm" id="ttPhoneClose">Close</button></div></div>`;
+}
+function ttPhoneOpen() {
+  if (!TT.phone) {
+    const b = crypto.getRandomValues(new Uint8Array(18));
+    TT.phone = { code: btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), svg: '', until: 0 };
+  }
+  Object.assign(TT.phone, { open: true, until: Date.now() + 15 * 60 * 1000 });
+  ttRender(); ttPhoneQr(); ttPhonePoll();
+}
+function ttPhoneQr() {
+  const p = TT.phone; if (!p || p.svg) return;
+  const draw = () => {
+    const qr = qrcode(0, 'M'); qr.addData(new URL('phone.html', location.href).href.split('#')[0] + '#' + p.code); qr.make();
+    p.svg = qr.createSvgTag({ cellSize: 5, margin: 3, scalable: true });
+    const box = $('#ttQr'); if (box) box.innerHTML = p.svg;
+  };
+  if (window.qrcode) return draw();
+  const sc = document.createElement('script'); sc.src = TT_QR_LIB;
+  sc.onload = draw;
+  sc.onerror = () => { const box = $('#ttQr'); if (box) box.innerHTML = '<span class="meta">The code could not load. Check the internet connection, then press 📱 again.</span>'; sc.remove(); };
+  document.head.appendChild(sc);
+}
+async function ttPhonePoll() {
+  if (TT.phonePolling) return; TT.phonePolling = true;
+  try {
+    while (TT.phone && Date.now() < TT.phone.until && location.hash === '#tutor' && TT.sid) {
+      try {
+        const r = await fetch(TT_RELAY + '/photo/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: TT.phone.code }) });
+        const j = await r.json();
+        if (j.imgs && j.imgs.length) await ttAddFiles(j.imgs.map(b => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' })),
+          `📱 ${j.imgs.length} photo${j.imgs.length === 1 ? '' : 's'} arrived from your phone. Press ↑ to send.`);
+      } catch { /* offline for a moment: keep waiting */ }
+      await new Promise(res => setTimeout(res, document.hidden ? 8000 : 3000));
+    }
+  } finally { TT.phonePolling = false; }
 }
 function ttRender(scroll) {
   const main = $('#main'), T = ttSessions(), s = TT.sid && T[TT.sid], key = lsGet('ub.key', '');
@@ -1649,7 +1707,7 @@ function ttRender(scroll) {
   } else {
     main.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px"><div><b>${esc((MODS[s.mod] || {}).name || '')}</b> · ${esc(s.topic)}</div><span class="row" style="gap:6px"><button class="chip sm" id="ttStop" ${TT.busy || s.msgs.length < 2 ? 'disabled' : ''}>Stop &amp; set my paper</button><button class="chip sm" id="ttBack">← Sessions</button></span></div>
       <div class="tchat">${s.msgs.map((m, i) => ttMsgHTML(s, m, i)).join('')}${TT.busy ? '<div class="tmsg ai meta">Tutor is thinking…</div>' : ''}${TT.err ? `<div class="tmsg ai" style="color:#ffaaa8">${esc(TT.err)} <button class="chip sm" id="ttRetry">Try again</button></div>` : ''}</div>
-      <div class="tcomposer"><div class="tpreview">${TT.imgs.map((x,i)=>`<span class="tthumb"><img src="data:image/jpeg;base64,${x.thumb}" alt="Image ${i+1} preview"><button type="button" data-ttremove="${i}" aria-label="Remove image ${i+1}">×</button></span>`).join('')}</div><div class="tcomp" id="ttDrop"><label class="tadd" title="Add images" aria-label="Add images">+<input type="file" id="ttFile" accept="image/*" multiple hidden></label><textarea id="ttIn" rows="1" placeholder="Reply… (Enter sends, Shift+Enter for a new line)">${esc(TT.draft)}</textarea><button class="tsend" id="ttSendB" aria-label="Send" title="Send" ${TT.busy ? 'disabled' : ''}>↑</button></div></div>`;
+      <div class="tcomposer">${ttPhoneHTML()}<div class="tpreview">${TT.imgs.map((x,i)=>`<span class="tthumb"><img src="data:image/jpeg;base64,${x.thumb}" alt="Image ${i+1} preview"><button type="button" data-ttremove="${i}" aria-label="Remove image ${i+1}">×</button></span>`).join('')}</div><div class="tcomp" id="ttDrop"><label class="tadd" title="Add images" aria-label="Add images">+<input type="file" id="ttFile" accept="image/*" multiple hidden></label><button type="button" class="tadd" id="ttPhone" title="Send a photo from your phone" aria-label="Send a photo from your phone">📱</button><textarea id="ttIn" rows="1" placeholder="Reply… (Enter sends, Shift+Enter for a new line)">${esc(TT.draft)}</textarea><button class="tsend" id="ttSendB" aria-label="Send" title="Send" ${TT.busy ? 'disabled' : ''}>↑</button></div></div>`;
     const inp = $('#ttIn'), send = () => ttSend(inp.value);
     inp.oninput = () => { TT.draft = inp.value; inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; };
     inp.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
@@ -1657,20 +1715,11 @@ function ttRender(scroll) {
     $('#ttBack').onclick = () => { TT.sid = null; TT.err = ''; ttRender(); };
     $('#ttStop').onclick = () => ttSend("Let's stop here. Set my practice paper now.");
     const rt = $('#ttRetry'); if (rt) rt.onclick = () => ttSend('', true);
-    const addFiles = async files => {
-      const fs = [...files].filter(f => f.type.startsWith('image/'));
-      if (!fs.length) return;
-      let added = 0;
-      for (const f of fs) try {
-        const bmp = await createImageBitmap(f), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        let full = c.toDataURL('image/jpeg', .78).split(',')[1]; if (full.length > 1400000) full = c.toDataURL('image/jpeg', .55).split(',')[1];
-        const scale = Math.min(1, 240 / Math.max(c.width, c.height)), mini = document.createElement('canvas'); mini.width = Math.max(1, Math.round(c.width * scale)); mini.height = Math.max(1, Math.round(c.height * scale)); mini.getContext('2d').drawImage(c,0,0,mini.width,mini.height);
-        TT.imgs.push({ full, thumb: mini.toDataURL('image/jpeg', .48).split(',')[1] }); added++;
-      } catch { toast('One image could not be read'); }
-      ttRender(); toast(`${added} image${added === 1 ? '' : 's'} attached`);
-    };
+    const addFiles = files => ttAddFiles(files);
     $('#ttFile').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+    $('#ttPhone').onclick = ttPhoneOpen;
+    const pc = $('#ttPhoneClose'); if (pc) pc.onclick = () => { TT.phone.open = false; ttRender(); };
+    if (TT.phone && TT.phone.open) { ttPhoneQr(); ttPhonePoll(); }
     $('#ttDrop').ondragover = e => { e.preventDefault(); $('#ttDrop').style.borderColor = '#e87536'; };
     $('#ttDrop').ondragleave = () => { $('#ttDrop').style.borderColor = ''; };
     $('#ttDrop').ondrop = e => { e.preventDefault(); $('#ttDrop').style.borderColor = ''; addFiles(e.dataTransfer.files); };

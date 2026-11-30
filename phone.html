@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Send a photo to your computer</title>
+<style>
+:root{--bg:#101318;--panel:#161a20;--line:#2a313b;--text:#e7e9ec;--mute:#a0a8b3;--go:#e87536;--ok:#8cc5a2;--bad:#ffaaa8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 system-ui,-apple-system,sans-serif;padding:24px 16px}
+main{max-width:460px;margin:auto}
+h1{font-size:23px;margin:0 0 6px}
+p{margin:8px 0;color:var(--mute)}
+.big{display:block;width:100%;padding:20px;border:0;border-radius:16px;background:var(--go);color:#fff;font:600 20px system-ui,sans-serif;text-align:center;cursor:pointer;margin:20px 0 12px}
+.big[aria-disabled=true]{opacity:.5;pointer-events:none}
+#status{min-height:28px;font-size:18px;color:var(--text)}
+#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
+#pics{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#pics img{width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+  <h1>📷 Send a photo to your computer</h1>
+  <p id="intro">Take a photo of your working. It appears beside the message box on your computer in a few seconds.</p>
+  <label class="big" id="pick">📷 Take or choose a photo<input type="file" id="file" accept="image/*" multiple hidden></label>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="pics"></div>
+  <div class="card"><b>Tips</b>
+    <p>Hold the phone straight above the page, in good light, so all the working is in the photo.</p>
+    <p>Then go back to your computer and press the ↑ arrow to send the photo to the tutor.</p>
+    <p>Stuck? Type your question to the tutor on your computer. It can help with the website as well.</p>
+  </div>
+</main>
+<script>
+const RELAY = 'https://unibrain-tutor.unibrain.workers.dev';
+const code = (location.hash.match(/^#([A-Za-z0-9_-]{22,64})$/) || [])[1];
+const status = document.getElementById('status'), pick = document.getElementById('pick');
+const say = (msg, kind) => { status.textContent = msg; status.className = kind || ''; };
+if (!code) {
+  pick.setAttribute('aria-disabled', 'true');
+  say('This link is not complete. On your computer, open the Tutor, press the 📱 button and scan the square code again.', 'bad');
+}
+// Same size and quality as photos attached on the computer, so the tutor can read them.
+async function shrink(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  let b64 = c.toDataURL('image/jpeg', .78).split(',')[1];
+  if (b64.length > 1400000) b64 = c.toDataURL('image/jpeg', .55).split(',')[1];
+  return b64;
+}
+let sent = 0;
+document.getElementById('file').onchange = async e => {
+  const files = [...e.target.files].filter(f => f.type.startsWith('image/') || !f.type);
+  e.target.value = '';
+  if (!files.length || !code) return;
+  pick.setAttribute('aria-disabled', 'true');
+  for (const [i, f] of files.entries()) {
+    say(files.length > 1 ? `Sending photo ${i + 1} of ${files.length}…` : 'Sending…');
+    let img;
+    try { img = await shrink(f); } catch { say('That photo could not be opened. Try taking it again.', 'bad'); continue; }
+    let ok = false, msg = 'Could not reach the website. Check your Wi-Fi or mobile data, then try again.';
+    for (let tries = 0; tries < 3 && !ok; tries++) {
+      try {
+        const r = await fetch(RELAY + '/photo/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, img }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) ok = true; else { msg = j.error || msg; if (r.status !== 503) break; }
+      } catch { /* network blip: retry */ }
+      if (!ok) await new Promise(res => setTimeout(res, 1500 * (tries + 1)));
+    }
+    if (!ok) { say(msg, 'bad'); break; }
+    sent++;
+    const t = document.createElement('img'); t.src = 'data:image/jpeg;base64,' + img; t.alt = 'Sent photo ' + sent;
+    document.getElementById('pics').appendChild(t);
+    say(`✅ Sent! Look at your computer: the photo${sent > 1 ? 's are' : ' is'} beside the message box.`, 'ok');
+  }
+  pick.firstChild.textContent = '📷 Send another photo';
+  pick.removeAttribute('aria-disabled');
+};
+</script>
+</body>
+</html>
