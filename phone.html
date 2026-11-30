@@ -37,6 +37,7 @@ p{margin:8px 0;color:var(--mute)}
 <script>
 const RELAY = 'https://unibrain-tutor.unibrain.workers.dev';
 const code = (location.hash.match(/^#([A-Za-z0-9_-]{22,64})$/) || [])[1];
+addEventListener('hashchange', () => location.reload());   // a second scan can reuse this page: take the new code
 const status = document.getElementById('status'), pick = document.getElementById('pick');
 const say = (msg, kind) => { status.textContent = msg; status.className = kind || ''; };
 if (!code) {
