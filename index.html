@@ -872,6 +872,7 @@ const ME = (() => { try { let id = localStorage.getItem('ub.pid'); if (!id) { id
 const setName = n => { ME.name = n; try { localStorage.setItem('ub.name', n); } catch {} };
 // Study activity stays in this browser until the leaderboard acknowledges it.
 const studyPrefix = 'ub.study.event.';
+const photoMarkRule = "PHOTO MARKING. Use the active exercise and its numbered parts as the rubric. Quote what you read for each part before marking it. A handwritten glyph resembling Latin G, E, o or 6 is not reliable evidence of a notation error. In a stress formula F/A the usual handwritten glyph is sigma σ, and in a strain formula delta L / L0 it is epsilon ε. If the glyph is ambiguous, grade the legible formula and units, state any notation uncertainty without a deduction, and ask for a typed character only if the uncertainty changes the academic mark. A genuinely unreadable mathematical term must be marked “Unclear” with a focused request, never ❌ and never a study marker. N/m² and N m⁻² are exactly Pa and earn full SI-unit credit. Strain ΔL/L₀ is dimensionless. For a basic definition, “load applied in one direction” earns credit for uniaxial loading (along a single axis). Do not add a stress-tensor requirement or grade Young’s modulus when the question asks for strain. Mark each part using “✅ (1) [topic]”, “⚠️ (2) [topic]” or “❌ (3) [topic]” on its own line, with the original labels. Ask for a retry only on a substantive error. End a fully correct mark with [[study:solved]], or a legible substantive error with [[study:attempt]].";
 const studyMarkRule = '\n\n[App grading instruction: If this student message attempts an academic practice question, add exactly one line at the very end: [[study:solved]] for a correct solution or [[study:attempt]] for incorrect/partial work. Omit it for chat, questions, preferences, self-reported correctness or skipped answers. Judge the work yourself.]';
 const studyAccount = () => (ME.token ? {player_id:ME.id,token:ME.token} : null);
 function studyEvent(kind,id=crypto.randomUUID()) {
@@ -901,7 +902,7 @@ async function flushStudy() {
   finally { studySending=false; }
 }
 function recordTutorFeedback(session,turn,reply) {
-  const grade=reply.match(/\[\[study:(attempt|solved)\]\]\s*$/i);
+  const grade=reply.match(/\[\[study:(attempt|solved)\]\][ \t]*$/im);
   if (grade) studyEvent(grade[1].toLowerCase(),'web_tutor_'+session.id+'_'+turn);
   return reply.replace(/\s*\[\[study:(attempt|solved)\]\]/gi,'').trim();
 }
@@ -1429,7 +1430,7 @@ const TT_FREE_SYS = [
   "Use one Notes section with the definition, equation, units and method where relevant. Add a memory cue only if it adds something.",
   "MARKING FORMAT: one line per item starting with ✅/⚠️/❌ and its label, e.g. '❌ (iii) Bottle: …'. Never a bare ✅/❌ line and never restart numbered lists.",
   "BEFORE YOU MARK: compare each answer with the OFFICIAL ANSWERS section if there is one, never against your own memory. Check the question's own definitions (e.g. which batch is which) before saying an answer is wrong. If there is no official answer and you are not sure, say so instead of marking it wrong.",
-  "PHOTOS: before marking a photo, write 'I read:' and list what you read line by line; if unclear, ask instead of guessing.",
+  "PHOTO MARKING. Use the active exercise and its numbered parts as the rubric. Quote what you read for each part before marking it. A handwritten glyph resembling Latin G, E, o or 6 is not reliable evidence of a notation error. In a stress formula F/A the usual handwritten glyph is sigma σ, and in a strain formula delta L / L0 it is epsilon ε. If the glyph is ambiguous, grade the legible formula and units, state any notation uncertainty without a deduction, and ask for a typed character only if the uncertainty changes the academic mark. A genuinely unreadable mathematical term must be marked “Unclear” with a focused request, never ❌ and never a study marker. N/m² and N m⁻² are exactly Pa and earn full SI-unit credit. Strain ΔL/L₀ is dimensionless. For a basic definition, “load applied in one direction” earns credit for uniaxial loading (along a single axis). Do not add a stress-tensor requirement or grade Young’s modulus when the question asks for strain. Mark each part using “✅ (1) [topic]”, “⚠️ (2) [topic]” or “❌ (3) [topic]” on its own line, with the original labels. Ask for a retry only on a substantive error. End a fully correct mark with [[study:solved]], or a legible substantive error with [[study:attempt]].",
   "Mark against the official answer when the chat or context gives one. PVC plasticiser question (Dec 2025 Q1b): Batch 1 = no plasticiser (rigid), Batch 2 = low, Batch 3 = high (soft). Raincoat = Batch 3; drain pipe = Batch 1; soft drink bottle = Batch 1 (keeps its shape under pressure, nothing leaches into the drink; Batch 2 only as a compromise)."
 ].join('\n');
 async function ttFree(system, messages, signal) {
@@ -1485,7 +1486,7 @@ function ttMd(t) {
       continue;
     }
     const li = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)/);
-    if (li) { const tag = li[1] ? 'ol' : 'ul'; if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; } out.push(`<li>${li[2]}</li>`); continue; }
+    if (li) { const tag = li[1] ? 'ol' : 'ul'; if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; } out.push(`<li${li[1] ? ' value=' + Number(li[1]) : ''}>${li[2]}</li>`); continue; }
     if (list) { out.push(`</${list}>`); list = null; }
     const hd = line.match(/^#{1,4}\s+(.*)/);
     const source = line.match(/^Source:\s*(.*)/i);
@@ -1774,6 +1775,18 @@ function tutorVisibleCheck(text) {
     }
     return null;
   }
+  const boundary = lines.findIndex(line => /^(?:#{1,6}\s+)?(?:\*\*)?Next step(?:\*\*)?[:.]?$/i.test(line.trim()));
+  if (boundary > 0) {
+    const items = [];
+    for (let i = boundary - 1; i >= 0; i--) {
+      const line = lines[i].trim();
+      if (!line || /^---+$/.test(line)) continue;
+      if (!/^\d+[.)]\s/.test(line)) break;
+      items.unshift(line);
+    }
+    if (items.length && items.every(line => /^(?:\d+[.)]\s+)(?:write|state|explain|calculate|find|give|what|why|how|define|name|identify|determine|describe|show|convert)\b/i.test(line)))
+      return { question: items.join('\n'), options: [] };
+  }
   return null;
 }
 function tutorCourseWords(text) {
@@ -1831,6 +1844,12 @@ function tutorCourseFeedbackRule(pending) {
   return pending?.course ? '\n[This is a sourced course-practice check. Mark this exact question against its stored answer and the student’s working. Give the score or verdict first. If partial or incorrect, identify the first gap and give one small hint for a retry. Wait for the retry. If correct, briefly give the next relevant practice step.]' : '';
 }
 
+function tutorPhotoUnclear(reply, images) {
+  return images.length > 0 && /(?:^|\n)[>#*\s]*(?:[⚠️ ]*)?(?:photo\s+)?unclear\b/i.test(reply);
+}
+function tutorWithoutGrade(reply) {
+  return reply.replace(/\[\[study:(?:attempt|solved)\]\]/gi, '');
+}
 function tutorBacktrack(text) {
   return /\b(?:go|take me|step) back(?: over| to| (?:one|a|1) step)?\b|^\W*(?:please )?(?:continue|start|restart|teach me) (?:teaching me )?from\b/i.test(text);
 }
@@ -1898,9 +1917,13 @@ async function ttSend(text, retry) {
     if (owner !== browserStudyOwner) return;
     if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') { ttRender(true); ttReveal(); } return; }
     if (owner !== browserStudyOwner) return;
-    const system = studyMarkRule + flow + key + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest;
+    const system = studyMarkRule + (imgs.length ? photoMarkRule : '') + flow + key + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest;
     const freeSystem = studyMarkRule + flow + key + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500);
     const signal = AbortSignal.timeout(45_000);
+    if (imgs.length && pending) {
+      plain.at(-1).text += '\n\nActive exercise to mark, using its original labels: ' + pending.question;
+      msgs.at(-1).content.find(part => part.type === 'text').text += '\n\nActive exercise to mark, using its original labels: ' + pending.question;
+    }
     const marking = !manualCourse && pending && !move && !notesOnly && !hint &&
       !(!imgs.length && /^(?:why|how|what|can|could|explain|show me)\b/i.test(query));
     const verdict = reply => {
@@ -1912,22 +1935,22 @@ async function ttSend(text, retry) {
     let rawReply = manualCourse ? (manualCheck ? 'Try this course question and show your reasoning.' : 'I couldn’t find a matching sourced practice question in this module. Name the topic you want to check.')
       : await ttAsk(system, msgs, freeSystem, plain, signal);
     if (owner !== browserStudyOwner) return;
-    if (marking && !verdict(rawReply) && !signal.aborted) {
+    if (marking && !verdict(rawReply) && !tutorPhotoUnclear(rawReply, imgs) && !signal.aborted) {
       const correction = '\n[Mark my answer to the open check first. Give one targeted follow-up and the grading marker.]';
       const corrected = await ttAsk(system + correction, msgs, freeSystem + correction, plain, signal);
       if (owner !== browserStudyOwner) return;
-      if (!verdict(corrected)) throw new Error('The tutor missed your answer. Press Try again to mark it.');
+      if (!verdict(corrected) && !tutorPhotoUnclear(corrected, imgs)) throw new Error('The tutor missed your answer. Press Try again to mark it.');
       rawReply = corrected;
     }
-    const t = recordTutorFeedback(s,n,rawReply);
-    const grade = !manualCourse && !move && !notesOnly && !hint && (!pending?.course || marking) ? verdict(rawReply) : '';
+    const t = recordTutorFeedback(s,n,tutorPhotoUnclear(rawReply, imgs) ? tutorWithoutGrade(rawReply) : rawReply);
+    const grade = !tutorPhotoUnclear(rawReply, imgs) && !manualCourse && !move && !notesOnly && !hint && (!pending?.course || marking) ? verdict(rawReply) : '';
     const lastAssistant = s.msgs.slice().reverse().find(m => m.role === 'assistant');
     const courseResult = tutorCourseResult(pending, grade, lastAssistant?.courseHelp);
     const course = manualCheck || (grade === 'solved' && pending && !pending.course
       ? tutorPickCourseCheck(courseSessions, s, ttCourseBank(s.mod), pending.question, false) : null);
     const offered = ttReadCheck(t) || tutorVisibleCheck(t);
     const keepCourse = pending?.course && !notesOnly && !move && grade !== 'solved';
-    const checkpoint = course || (notesOnly ? null : hint || keepCourse || manualCourse ? pending : offered || (grade === 'attempt' ? pending : null));
+    const checkpoint = course || (notesOnly ? null : hint || keepCourse || manualCourse || tutorPhotoUnclear(rawReply, imgs) ? pending : offered || (grade === 'attempt' ? pending : null));
     let reply = notesOnly || hint || course || keepCourse ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
     if (course || keepCourse) reply = tutorWithoutVisibleQuestion(reply).trim();
     if (course) reply += '\n\n**Course practice** · ' + course.course;
