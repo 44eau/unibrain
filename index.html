@@ -176,7 +176,7 @@ a.exhome{display:block;text-decoration:none;color:inherit}
 .lbpos{width:28px;text-align:center;font-size:18px}.lbname{flex:1;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis}.lbpts{font-family:var(--mono);color:var(--gold);font-size:17px;min-width:44px;text-align:right}
 @media(max-width:620px){.lbrow .meta{display:none}}
 @media(max-width:620px){.qrow{flex-direction:column;align-items:flex-start}}
-@media(max-width:620px){.fr{grid-template-columns:1fr}h1{font-size:19px}nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-16px;margin-right:-16px;padding:0 16px}nav::-webkit-scrollbar{display:none}nav a{white-space:nowrap;flex:none}}
+@media(max-width:620px){.fr{grid-template-columns:minmax(0,1fr)}h1{font-size:19px}nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-16px;margin-right:-16px;padding:0 16px}nav::-webkit-scrollbar{display:none}nav a{white-space:nowrap;flex:none}}
 .tchat{display:flex;flex-direction:column;gap:18px;margin:18px auto;max-width:780px;width:100%}
 .tmsg{padding:0;line-height:1.65;font-size:15px;overflow-x:auto}
 .tmsg.me{align-self:flex-end;max-width:88%;padding:11px 15px;border-radius:20px;background:#25243b;border:1px solid #393750;white-space:pre-wrap}
@@ -688,7 +688,9 @@ function check(user, model) {
   return { ok: numOk && (score >= 0.6 || (mn.length && numOk && score >= 0.3)), miss: miss.slice(0, 6), numOk, hasNum: mn.length > 0 };
 }
 function parseNum(v) {
-  v = String(v || '').replace(/[−–]/g, '-').replace(/,/g, '').replace(/\s+/g, '');
+  v = String(v || '').replace(/[−–]/g, '-').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, s => '^' + [...s].map(c => '0123456789-+'['⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺'.indexOf(c)]).join('')).replace(/,/g, '').replace(/\s+/g, '').replace(/^(-?)10\^/, '$11x10^');
+  const f = v.match(/^(-?\d*\.?\d+)\/(-?\d*\.?\d+)/);
+  if (f) return f[1] / f[2];
   const m = v.match(/^(-?\d*\.?\d+)(?:[eE]([-+]?\d+)|[x×*]10\^?\(?([-+−]?\d+)\)?)?/);
   return m ? parseFloat(m[1]) * Math.pow(10, +(m[2] || m[3] || 0)) : NaN;
 }
