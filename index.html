@@ -1445,7 +1445,11 @@ async function ttAsk(system, messages, freeSystem, plain) {
 }
 function ttMd(t) {
   const math = [];
-  t = t.replace(/\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g, m => { math.push(m); return '\u0000' + (math.length - 1) + '\u0000'; });
+  t = t.replace(/`[^`\n]*`|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<![\\$])\$(?![$\s])([^$`\n]+?)(?<![\\\s])\$(?![\d$])/g, (match, display, inline) => {
+    if (match.startsWith('`')) return match;
+    math.push(display !== undefined ? '\\[' + display.trim() + '\\]' : inline !== undefined ? '\\(' + inline + '\\)' : match);
+    return '\u0000' + (math.length - 1) + '\u0000';
+  });
   const h = esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>');
   const out = [], lines = h.split('\n'); let list = null;
   const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(x => x.trim());
