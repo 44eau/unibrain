@@ -194,6 +194,7 @@ a.exhome{display:block;text-decoration:none;color:inherit}
 @media(max-width:620px){.tchat{gap:15px;margin:12px auto}.tmsg{font-size:14.5px}.tmsg.me{max-width:92%}.tcomposer{padding-top:12px}.tcomp{gap:6px;padding:7px}.tmsg table{font-size:12px}.tmsg th,.tmsg td{padding:5px}}
 
 /* figures on quiz questions + day-by-day plan */
+.qimg{display:block;max-width:100%;width:auto;max-height:520px;height:auto;margin:2px 0 12px;background:#fff;border-radius:10px}
 .qfig svg{width:100%;max-width:620px;height:auto;display:block;margin:2px 0 12px;background:#0b0b14;color:#e9e7ff;border-radius:10px}
 .plan{margin-bottom:12px}
 .plrow{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
@@ -715,7 +716,7 @@ const saveQS = () => savePersonal('ub.quiz', QS);
 const QK = { calc: 'Calculation', mcq: 'Multiple choice', written: 'Exam question' };
 function questionsOf(u) {   // exam-style questions; "why/how" recall only stands in until a unit has some
   const ex = (u.xq || []).map((x, i) => ({ id: `${u.id}|x${i}`, bankId: `${u.id}|x${x.i ?? i}`, sig: x.sig, t: x.t || 'written', kind: x.src ? '' + x.src : QK[x.t] || 'Exam question', q: x.q,
-    a: x.a || (x.t === 'mcq' ? (x.o || [])[x.c] + (x.w ? ' — ' + x.w : '') : ''), sol: x.s || [], marks: x.m, past: !!x.src, v: x.v, un: x.u || '', o: x.o || [], c: x.c, w: x.w || '', g: x.g || '' }));
+    a: x.a || (x.t === 'mcq' ? (x.o || [])[x.c] + (x.w ? ' — ' + x.w : '') : ''), sol: x.s || [], marks: x.m, past: !!x.src, v: x.v, un: x.u || '', o: x.o || [], c: x.c, w: x.w || '', g: x.g || '', im: x.im || '' }));
   if (ex.length) return ex;
   const qs = [];
   for (const n of u.notes) n.rq.forEach(([q, a, sig], i) => qs.push({ id: `${u.id}|r${n.p}.${i}`, sig, t: 'written', kind: 'Why / how', q, a, n }));
@@ -786,7 +787,7 @@ function quizQuestion() {
   let h = `<div class="hud"><div class="hudbar"><i style="width:${Math.round(QZ.i / QZ.queue.length * 100)}%"></i></div><div class="row" style="justify-content:space-between"><span class="pill">Q ${QZ.i + 1}/${QZ.queue.length}</span><span class="pill ${QZ.streak >= 3 ? 'hot' : ''}">${QZ.streak}</span><span class="pill">⭐ ${QZ.xpRun} XP</span><button class="chip sm" id="qback">✕ Quit</button></div></div>
     <div class="card qcard ${r && !fin && !r.reveal ? 'shake' : ''} ${fin && r.ok ? 'win' : ''}" style="--acc:${col}">
     <div class="row" style="justify-content:space-between"><span class="qkind" style="background:color-mix(in srgb,${col} 20%,transparent);color:${col}">${esc(q.kind)}</span><span class="meta" style="max-width:55%;text-align:right">${esc(q.u.name)}</span></div>
-    <div class="qtext">${esc(q.q)}${q.marks && q.t !== 'mcq' ? ` <span class="meta">[${q.marks} marks]</span>` : ''}</div>${q.g ? `<div class="qfig">${ttSvg(q.g)}</div>` : ''}`;
+    <div class="qtext">${esc(q.q)}${q.marks && q.t !== 'mcq' ? ` <span class="meta">[${q.marks} marks]</span>` : ''}</div>${qFig(q.im, q.g)}`;
   if (!fin && r && r.reveal) h += `<div class="model"><div class="label">Model answer · self-assessment earns no leaderboard points</div><div>${esc(q.a)}</div>${q.sol && q.sol.length ? `<ol>${q.sol.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div><div class="row" style="margin-top:10px"><button class="chip go" data-qself="right">✅ I got it</button><button class="chip" data-qself="second">🟡 Partly</button><button class="chip" data-qself="wrong">❌ Missed it</button></div>`;
   else if (!fin && q.t === 'mcq') h += `<div style="display:grid;gap:8px">${q.o.map((o, k) => `<button class="chip big" style="text-align:left" data-qopt="${k}">${esc(o)}</button>`).join('')}</div><div class="row" style="margin-top:10px"><button class="chip" id="qidk">I don't know</button></div>`;
   else if (!fin) h += `<div class="att"><span class="${QZ.att === 1 ? 'on' : 'used'}"></span><span class="${QZ.att === 2 ? 'on' : ''}"></span><em>Attempt ${QZ.att} of 2</em></div>
@@ -1461,6 +1462,8 @@ function ttMd(t) {
   if (list) out.push(`</${list}>`);
   return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => esc(math[+i]));
 }
+// question figure: a crop of the real source page if there is one, else the redrawn SVG
+const qFig = (im, g) => im ? `<div class="qfig"><img class="qimg" src="${encodeURI(im)}" alt="Figure for this question" loading="lazy"></div>` : g ? `<div class="qfig">${ttSvg(g)}</div>` : '';
 function ttSvg(src) {
   const doc = new DOMParser().parseFromString(src.trim(), 'image/svg+xml'), svg = doc.documentElement;
   if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) return `<pre class="tcode">${esc(src)}</pre>`;
@@ -2934,7 +2937,7 @@ window.createGuidedLearn = function createGuidedLearn(adapter) {
       })).filter(n => n.text);
       const bank = questionsOf(unit).map(q => ({
         id: q.bankId && q.sig ? q.bankId + '@' + q.sig : q.id, prompt: q.q, answer: q.a,
-        options: q.t === 'mcq' ? q.o : [], correct: q.c, units: q.un, solution: q.sol, fig: q.g,
+        options: q.t === 'mcq' ? q.o : [], correct: q.c, units: q.un, solution: q.sol, fig: q.g, img: q.im,
         marks: q.marks, source: q.past ? q.kind : `${unit.name}${q.n ? ' · p.' + q.n.p : ''}`,
         difficulty: q.t === 'mcq' ? 1 : q.marks || 2
       }));
@@ -2956,7 +2959,7 @@ window.createGuidedLearn = function createGuidedLearn(adapter) {
   }
   const guide = window.createGuidedLearn({
     esc, modules: () => D.mods, topics, typeset, read: () => window.ubProfile.guided(),
-    figure: q => q.fig ? `<div class="qfig">${ttSvg(q.fig)}</div>` : '', 
+    figure: q => qFig(q.img, q.fig), 
     write: (key, session) => window.ubProfile.saveGuided(key, session),
     owner: () => browserStudyOwner, visible: () => location.hash === '#learn',
     model: (system, prompt) => ttFree(system, [{role: 'user', text: prompt}]),
