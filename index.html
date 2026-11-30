@@ -1557,7 +1557,8 @@ function ttMsgHTML(s, m, i, numbers) {
     ? '<p><b>Quick check</b></p>' + ttMd(q.question) : '';
   const choices = last && !TT.busy && q?.options?.length && !/```question\b/.test(m.text)
     ? '<div class="row">' + q.options.map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '';
-  return `<div class="tmsg ai">${body + (check ? tutorLabelledQuestion(check.question, numbers, ttMd) : '') + pending + choices}</div>`;
+  const courseFigure = check?.course && ttCourseBankQuestion(s.mod, check.bank);
+  return `<div class="tmsg ai">${body + (check ? tutorLabelledQuestion(check.question, numbers, ttMd) : '') + pending + choices + (courseFigure ? qFig(courseFigure.im, courseFigure.g) : '')}</div>`;
 }
 let tutorBrainCache;
 async function tutorBrainContext(session) {
@@ -1625,7 +1626,21 @@ async function tutorBrainContext(session) {
     JSON.stringify(evidence) + learning;
 }
 // the 2 bank questions whose wording best matches the last tutor question and the reply; empty when nothing matches well
-function ttAnswerKey(s) {
+function ttCourseBank(mod) {
+  return (MODS[mod]?.secs || []).flatMap(sec => sec.units.flatMap(u => questionsOf(u).filter(q => q.past).map(q => ({
+    id: q.bankId, q: q.q, source: q.kind, topic: u.name, marks: q.marks, answer: q.a || q.sol.length || q.v != null,
+    work: q.t === 'calc' || q.v != null, options: q.t === 'mcq' ? q.o : [], hasFigure: !!(q.im || q.g), seen: QS[q.id] === 'right'
+  }))));
+}
+function ttCourseBankQuestion(mod, id) {
+  const unit = (MODS[mod]?.secs || []).flatMap(sec => sec.units).find(u => u.id === id?.split('|')[0]);
+  return unit && questionsOf(unit).find(q => q.bankId === id);
+}
+function ttAnswerKey(s, pending) {
+  if (pending?.course) {
+    const q = ttCourseBankQuestion(s.mod, pending.bank);
+    return q ? '\n\n=== OFFICIAL ANSWER ===\n' + [q.a, ...q.sol, q.v != null ? q.v + ' ' + q.un : ''].filter(Boolean).join(' | ').slice(0, 1400) : '';
+  }
   const words = x => new Set((String(x).toLowerCase().match(/[a-z]{4,}/g) || []));
   const lastQ = [...s.msgs].reverse().find(m => m.role === 'assistant'), want = words((lastQ ? lastQ.text.slice(-1500) : '') + ' ' + (s.msgs.at(-1)?.text || ''));
   const hits = [];
@@ -1761,6 +1776,61 @@ function tutorVisibleCheck(text) {
   }
   return null;
 }
+function tutorCourseWords(text) {
+  const generic = new Set(['question','course','practice','paper','tutorial','check','exercise','topic','covered','calculate','value','given','state','using','following','explain','show','work','find','answer','what','would','which','from','with','this','that','your','formula','units','part','give','please','label','example']);
+  return new Set((String(text || '').toLowerCase().match(/[a-z]{4,}/g) || [])
+    .filter(word => !generic.has(word)).map(word => word.replace(/(?:ing|es|s)$/, '')));
+}
+function tutorCourseOverlap(a, b) {
+  return [...a].filter(word => b.has(word)).length;
+}
+function tutorWantsCourseCheck(text) {
+  return !/\b(?:answer|solution|explain|help with|solve for me|graded|timed|live quiz)\b/i.test(text) &&
+    /\b(?:give me|ask me|set me|try|want|let.s do|test me|show me)\b.*\b(?:course question|tutorial question|past[- ]paper question|course check|official practice question)\b/i.test(text);
+}
+function tutorPickCourseCheck(sessions, session, bank, anchor, manual) {
+  const topic = tutorCourseWords(anchor || session.topic);
+  if (!topic.size) return null;
+  const usedHere = new Set(session.msgs.map(m => m.checkpoint?.course && m.checkpoint.bank).filter(Boolean));
+  const usedBefore = new Set(Object.values(sessions).filter(s => s.mod === session.mod).flatMap(s =>
+    s.msgs.map(m => m.checkpoint?.course && m.checkpoint.bank).filter(Boolean)));
+  const earlier = session.msgs.slice(-12).reverse().find(m => m.role === 'assistant' && m.tutorSkill);
+  if (!manual && (earlier?.brainGrade !== 'solved' || !tutorCourseOverlap(topic, tutorCourseWords(earlier.tutorSkill)))) return null;
+  const recentlyOffered = session.msgs.slice(-8).some(m => m.checkpoint?.course);
+  if (!manual && recentlyOffered) return null;
+  let best = null, score = -Infinity;
+  for (const q of bank) {
+    if (usedHere.has(q.id) || !q.q?.trim() || q.q.length > 1500 || !q.answer ||
+        !/\b(?:tutorial|worksheets?|past paper|(?:Dec(?:ember)?|May|June) 20\d{2})\b/i.test(q.source) ||
+        /\b(?:moodle|graded|formative|assignment|assessment|dummy|mock)\b/i.test(q.source) ||
+        (!/\b(?:full|long|challenging|harder)\b/i.test(anchor) && q.marks > 6)) continue;
+    if (!q.hasFigure && /\b(?:as shown|the figure|the diagram|below diagram|see figure)\b/i.test(q.q)) continue;
+    const content = tutorCourseWords(q.q);
+    const unit = tutorCourseWords(q.topic);
+    const hits = tutorCourseOverlap(topic, content), unitHits = tutorCourseOverlap(topic, unit);
+    if (!hits || hits + unitHits < 2) continue;
+    const rating = hits * 4 + unitHits * 2 + (q.work ? 1 : 0) - (usedBefore.has(q.id) || q.seen ? 4 : 0);
+    if (rating > score) { best = q; score = rating; }
+  }
+  return best ? { question: best.q, bank: best.id, options: best.options, course: best.source, skill: best.topic } : null;
+}
+function tutorCourseResult(pending, grade, assisted) {
+  if (!pending?.course || !grade) return null;
+  return { id: pending.bank, source: pending.course, skill: pending.skill,
+    outcome: grade === 'solved' ? assisted ? 'solved with help' : 'solved independently' : 'needs more practice' };
+}
+function tutorCourseEvidence(sessions, mod) {
+  const rows = Object.values(sessions).filter(s => s.mod === mod).flatMap(s => s.msgs.filter(m => m.courseResult));
+  rows.sort((a, b) => (b.questionAt || 0) - (a.questionAt || 0));
+  const distinct = new Map();
+  for (const m of rows) if (!distinct.has(m.courseResult.id)) distinct.set(m.courseResult.id, m.courseResult);
+  const recent = [...distinct.values()].slice(0, 5);
+  return recent.length ? '\n[Recent course-practice evidence. Use relevant gaps to choose the next short drill. A supported solve is not independent mastery. Do not repeat the same course problem automatically.]\n' + JSON.stringify(recent) : '';
+}
+function tutorCourseFeedbackRule(pending) {
+  return pending?.course ? '\n[This is a sourced course-practice check. Mark this exact question against its stored answer and the student’s working. Give the score or verdict first. If partial or incorrect, identify the first gap and give one small hint for a retry. Wait for the retry. If correct, briefly give the next relevant practice step.]' : '';
+}
+
 function tutorBacktrack(text) {
   return /\b(?:go|take me|step) back(?: over| to| (?:one|a|1) step)?\b|^\W*(?:please )?(?:continue|start|restart|teach me) (?:teaching me )?from\b/i.test(text);
 }
@@ -1811,7 +1881,11 @@ async function ttSend(text, retry) {
     const move = !imgs.length && (tutorBacktrack(query) || /^(?:please )?(?:move on|switch (?:to|topics)|new topic|skip\b)/i.test(query));
     const hint = !imgs.length && /\b(?:hint|help with this question)\b/i.test(query);
     const pending = move || notesOnly ? null : ttActiveCheck(s);
-    const key = move || notesOnly ? '' : ttAnswerKey(s);
+    const manualCourse = !imgs.length && !notesOnly && tutorWantsCourseCheck(query);
+    const courseSessions = ttSessions();
+    const manualCheck = manualCourse && tutorPickCourseCheck(courseSessions, s, ttCourseBank(s.mod),
+      tutorCourseWords(query).size ? query : pending?.question || s.topic, true);
+    const key = move || notesOnly ? '' : ttAnswerKey(s, pending);
     const flow = '\n\nLatest turn: ' + (notesOnly
       ? 'Answer the clarification in Notes only. Omit questions and progress boilerplate.'
       : move ? 'Go to the requested step and drop the old check.'
@@ -1819,15 +1893,15 @@ async function ttSend(text, retry) {
       : pending
         ? 'Treat a tentative reply such as “GPa?” as an answer. Mark it first with ✅ Correct, ⚠️ Partial or ❌ Incorrect and the grading marker. Then give one targeted correction or a fresh check. Stay on the active exercise. Do not switch to a notes recap.'
         : 'When teaching a revision step, end with one concrete question. Answer direct clarifications briefly.') +
-      (pending ? '\nActive exercise: ' + JSON.stringify(pending) : '');
-    const profile = (await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
+      (pending ? '\nActive exercise: ' + JSON.stringify(pending) : '') + tutorCourseFeedbackRule(pending) + tutorCourseEvidence(courseSessions, s.mod);
+    const profile = (manualCourse ? '' : await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
     if (owner !== browserStudyOwner) return;
     if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') { ttRender(true); ttReveal(); } return; }
     if (owner !== browserStudyOwner) return;
-    const system = studyMarkRule + flow + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key;
-    const freeSystem = studyMarkRule + flow + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key;
+    const system = studyMarkRule + flow + key + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest;
+    const freeSystem = studyMarkRule + flow + key + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500);
     const signal = AbortSignal.timeout(45_000);
-    const marking = pending && !move && !notesOnly && !hint &&
+    const marking = !manualCourse && pending && !move && !notesOnly && !hint &&
       !(!imgs.length && /^(?:why|how|what|can|could|explain|show me)\b/i.test(query));
     const verdict = reply => {
       const marker = reply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase();
@@ -1835,7 +1909,8 @@ async function ttSend(text, retry) {
       if (/^\s*(?:[#>*]+\s*)?✅\s*\**(?:correct|right)\b/i.test(reply)) return 'solved';
       if (/^\s*(?:[#>*]+\s*)?(?:❌|⚠️?)\s*\**(?:incorrect|not quite|partial(?:ly)?|wrong)\b/i.test(reply)) return 'attempt';
     };
-    let rawReply = await ttAsk(system, msgs, freeSystem, plain, signal);
+    let rawReply = manualCourse ? (manualCheck ? 'Try this course question and show your reasoning.' : 'I couldn’t find a matching sourced practice question in this module. Name the topic you want to check.')
+      : await ttAsk(system, msgs, freeSystem, plain, signal);
     if (owner !== browserStudyOwner) return;
     if (marking && !verdict(rawReply) && !signal.aborted) {
       const correction = '\n[Mark my answer to the open check first. Give one targeted follow-up and the grading marker.]';
@@ -1845,13 +1920,27 @@ async function ttSend(text, retry) {
       rawReply = corrected;
     }
     const t = recordTutorFeedback(s,n,rawReply);
-    const grade = !move && !notesOnly && !hint ? verdict(rawReply) : '';
+    const grade = !manualCourse && !move && !notesOnly && !hint && (!pending?.course || marking) ? verdict(rawReply) : '';
+    const lastAssistant = s.msgs.slice().reverse().find(m => m.role === 'assistant');
+    const courseResult = tutorCourseResult(pending, grade, lastAssistant?.courseHelp);
+    const course = manualCheck || (grade === 'solved' && pending && !pending.course
+      ? tutorPickCourseCheck(courseSessions, s, ttCourseBank(s.mod), pending.question, false) : null);
     const offered = ttReadCheck(t) || tutorVisibleCheck(t);
-    const checkpoint = notesOnly ? null : hint ? pending : offered || (grade === 'attempt' ? pending : null);
-    const reply = notesOnly || hint ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
+    const keepCourse = pending?.course && !notesOnly && !move && grade !== 'solved';
+    const checkpoint = course || (notesOnly ? null : hint || keepCourse || manualCourse ? pending : offered || (grade === 'attempt' ? pending : null));
+    let reply = notesOnly || hint || course || keepCourse ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
+    if (course || keepCourse) reply = tutorWithoutVisibleQuestion(reply).trim();
+    if (course) reply += '\n\n**Course practice** · ' + course.course;
     const cleaned = reply.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Question for you|Quick check)[:?]?(?:\*\*)?\s*(?=\n(?:\s*\n)*(?:---|(?:\*\*)?Source:)|\s*$)/gim, '').trim();
     const current = ttSessions()[s.id] || s;
-    current.msgs.push({ role: 'assistant', text: cleaned || t, checkpoint, questionAt: Date.now(), ...(grade ? { brainGrade: grade } : {}) });
+    current.msgs.push({ role: 'assistant', text: cleaned || t, checkpoint, questionAt: Date.now(),
+      ...(grade && pending && !pending.course ? { tutorSkill: pending.question.slice(0, 400) } : {}),
+      ...(courseResult ? { courseResult } : {}),
+      ...(keepCourse && (!marking || courseResult || lastAssistant?.courseHelp) ? { courseHelp: true } : {}), ...(grade ? { brainGrade: grade } : {}) });
+    if (courseResult) {
+      const q = ttCourseBankQuestion(s.mod, courseResult.id);
+      if (q) { QS[q.id] = grade === 'solved' ? courseResult.outcome === 'solved independently' ? 'right' : 'second' : 'wrong'; saveQS(); }
+    }
     saveTutorQuestionHistory(); current.updated = Date.now();
     const st = [...t.matchAll(/```state[^\n]*\n([\s\S]*?)```/g)].pop(); if (st) s.state = st[1].trim();
     s.updated = Date.now(); ttSave(); TT.lastImgs = [];
@@ -2232,7 +2321,7 @@ function wireCalendar(main) {
     if (changed) { savePT(); savePersonal('ub.plan.off', off); }
     return changed;
   }
-  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgOffset: (s.msgOffset || 0) + Math.max(0, (s.msgs || []).length - 80), msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(Object.hasOwn(m, 'checkpoint') ? { checkpoint: m.checkpoint } : {}), ...(m.questionAt ? { questionAt: m.questionAt } : {}), ...(m.brainGrade ? { brainGrade: m.brainGrade } : {}), ...(m.mac ? { mac: m.mac } : {}) })) });
+  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgOffset: (s.msgOffset || 0) + Math.max(0, (s.msgs || []).length - 80), msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(Object.hasOwn(m, 'checkpoint') ? { checkpoint: m.checkpoint } : {}), ...(m.questionAt ? { questionAt: m.questionAt } : {}), ...(m.tutorSkill ? { tutorSkill: m.tutorSkill } : {}), ...(m.courseResult ? { courseResult: m.courseResult } : {}), ...(m.courseHelp ? { courseHelp: true } : {}), ...(m.brainGrade ? { brainGrade: m.brainGrade } : {}), ...(m.mac ? { mac: m.mac } : {}) })) });
   function localTutor() { const T = ttSessions(), out = {}; Object.values(T).sort((a, b) => b.updated - a.updated).slice(0, 30).forEach(s => out[s.id] = slimSession(s)); return out; }
   function applyTutor(remote, remoteHistory) {
     const before = JSON.stringify(loadPersonal('ub.tutorQuestions'));
