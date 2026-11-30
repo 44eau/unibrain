@@ -1539,7 +1539,10 @@ function ttMsgHTML(s, m, i, numbers) {
   const originalText = m.text;
   m = { ...m, text: tutorRevisionDisplay(m.text, s, MODS[s.mod]?.name, display?.progress, display?.order, i) };
   const check = numbers?.length ? readNumberedTutorQuestion(m) : null;
-  if (check && tutorVisibleCheck(m.text)) m = { ...m, text: tutorWithoutVisibleQuestion(m.text) };
+  if (check) {
+    const prose = tutorVisibleCheck(m.text) ? tutorWithoutVisibleQuestion(m.text) : m.text;
+    m = { ...m, text: tutorWithoutRepeatedQuestion(prose, check.question) };
+  }
   const last = i === s.msgs.length - 1, answered = s.msgs.slice(i + 1).some(x => x.role === 'user');
   const re = /```([a-zA-Z]*)[^\n]*\n([\s\S]*?)```/g; let h = '', pos = 0, mt;
   const originalBlocks = [...originalText.matchAll(re)];
@@ -1763,6 +1766,29 @@ function tutorLabelledQuestion(question, numbers, markdown) {
   return parts.map((part, i) =>
     '<p><strong>Question ' + numbers[i] + '</strong></p>' + markdown(part)).join('');
 }
+function tutorWithoutRepeatedQuestion(text, question) {
+  const parts = tutorQuestionParts(question);
+  if (!parts.length) return text;
+  const plain = s => s.trim().replace(/^(?:\d+[.)]|\(\d+\)|[-*•])\s+/, '')
+    .replace(/\*\*/g, '').replace(/\s+/g, ' ').replace(/[‐‑–]/g, '-').trim();
+  const wanted = parts.map(plain);
+  const lines = text.split('\n');
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) { fenced = !fenced; continue; }
+    if (fenced || plain(lines[i]) !== wanted[0]) continue;
+    let end = i;
+    const matched = wanted.every((part, index) => {
+      if (index) do { end++; } while (end < lines.length && !lines[end].trim());
+      return end < lines.length && plain(lines[end]) === part;
+    });
+    if (!matched) continue;
+    for (let row = i; row <= end; row++) lines[row] = '';
+    i = end;
+  }
+  return lines.join('\n');
+}
+
 function tutorWithoutVisibleQuestion(text) {
   // Preserve the rest of the reply, including its source and any figures.
   return text.replace(/^[ \t]*(?:#{1,6}\s+)?(?:\*\*)?(?:questions?|quick check|question for you)(?:\*\*)?\s*[:?]?(?:\*\*)?[ \t]*\n(?:(?!^[ \t]*(?:#{1,6}\s|\*\*[^*\n]+\*\*[ \t]*$|---+$|(?:\*\*)?Source:|```))[^\n]*(?:\n|$))*/gim, block => block.replace(/[^\n]/g, ' '));
