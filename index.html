@@ -1424,7 +1424,7 @@ const TT_FREE_SYS = [
   "STANDING RULES: Teach only exam-likely content in lecture order. Start each reply with two 10-square bars: TODAY's plan % (today's planned topics done out of today's plan, from the day schedule in the exam-only revision list) and current topic %. Never show a whole-module %. Notes to write as detailed bullets in the chat. Mark strictly; each point right twice; set real past-paper questions after each topic. Keep replies short; never invent facts.",
   "EQUATIONS: Every time you write an equation, list under it what EVERY symbol means and its unit, e.g. 'ε = ΔL / L₀ — ε = strain (no unit), ΔL = change in length (m), L₀ = original length (m)'. Do this every time, even for symbols used before.",
   "When Abdul replies with answers, MARK THEM FIRST (one ✅/⚠️/❌ line each, with the exact correct wording), then teach the next chunk. Never ignore an answer and never just repeat the lesson.",
-  "When Abdul asks a question, answer it directly and clearly first, as a good tutor would, with no filler. Then repeat the questions he still has to answer, written out in full at the end.",
+  "When Abdul asks a question, answer it directly and clearly first, as a good tutor would, with no filler. Use short, complete Notes and separate Questions. Drop generic introductions and empty headings. When he goes back, changes topic, or is taking notes, drop the old check. Keep it for a hint or retry. Ask a check only when there is a real exercise to answer.",
   "Write the quick-check questions as a numbered list at the END of the message text, every time. Never leave a 'Quick check' heading with nothing under it.",
   "EXACT REPLY SHAPE (copy this shape; it overrides any other format instruction). ONE \"✍️ Write this down\" block and ONE \"🧠 Memorise from it\" line per reply, never more. Teach ONE idea per reply. No \"Step X of Y\". Notes must be complete enough to revise from without the slides: definition in words, the equation, every symbol with its unit, when to use it, and the usual mistake. Example:\n\n**Today's Materials · 83% done** 🟩🟩🟩🟩🟩🟩🟩🟩⬜⬜\n**Current topic: Stress and strain · 25% done** 🟩🟩⬜⬜⬜⬜⬜⬜⬜⬜\n\n✅ (1) σ = F/A: correct. ✅ (2) ε = ΔL/L₀: correct.\n\n**Young's modulus** — analogy: how hard a spring is to stretch.\n\n✍️ **Write this down**\n- **Young's modulus E** = stiffness: how much stress is needed for a given strain, in the **elastic** region only\n- **E = σ / ε**\n  - E = Young's modulus (Pa; usually GPa)\n  - σ = stress (Pa)\n  - ε = strain (no unit)\n- It is the **slope** of the straight elastic part of the stress–strain graph\n- Typical value: steel ≈ 200 GPa\n- Usual mistake: using a point past yield, or mixing MPa and GPa\n\n🧠 **Memorise from it:** stiffness = stress ÷ strain = slope of the straight bit.\n\n.\n.\n.\n\n**Quick check:**\n1. Write E in terms of σ and ε, with units.\n2. A bar has σ = 100 MPa and ε = 0.0005. Find E in GPa.",
   "MARKING FORMAT: one line per item starting with ✅/⚠️/❌ and its label, e.g. '❌ (iii) Bottle: …'. Never a bare ✅/❌ line and never restart numbered lists.",
@@ -1432,12 +1432,12 @@ const TT_FREE_SYS = [
   "PHOTOS: before marking a photo, write 'I read:' and list what you read line by line; if unclear, ask instead of guessing.",
   "Mark against the official answer when the chat or context gives one. PVC plasticiser question (Dec 2025 Q1b): Batch 1 = no plasticiser (rigid), Batch 2 = low, Batch 3 = high (soft). Raincoat = Batch 3; drain pipe = Batch 1; soft drink bottle = Batch 1 (keeps its shape under pressure, nothing leaches into the drink; Batch 2 only as a compromise)."
 ].join('\n');
-async function ttFree(system, messages) {
+async function ttFree(system, messages, signal) {
   if (!TT_RELAY) throw new Error('The free tutor is still being set up — check back soon, or add your own Claude key above.');
   for (let i = 0; i < 3; i++) {
     let r, j;
-    try { r = await fetch(TT_RELAY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages }) }); j = await r.json(); }
-    catch { await new Promise(res => setTimeout(res, 2000)); continue; }
+    try { r = await fetch(TT_RELAY, { signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages }) }); j = await r.json(); }
+    catch { if (signal.aborted) throw new Error('The tutor took too long. Press Try again to resend your working.'); await new Promise(res => setTimeout(res, 2000)); continue; }
     if (r.ok) return j.text || '';
     if (r.status === 503 && i < 2) { await new Promise(res => setTimeout(res, 4000 * (i + 1))); continue; }
     throw new Error(j.error || 'The free tutor could not answer.');
@@ -1445,11 +1445,12 @@ async function ttFree(system, messages) {
   throw new Error('The free tutor is busy — press Try again in a minute.');
 }
 async function ttAsk(system, messages, freeSystem, plain) {
-  const key = lsGet('ub.key', ''); if (!key) return ttFree(freeSystem, plain);
+  const signal = AbortSignal.timeout(45_000);
+  const key = lsGet('ub.key', ''); if (!key) return ttFree(freeSystem, plain, signal);
   for (let i = 0; i < 4; i++) {
     let r, j;
-    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages }) }); j = await r.json(); }
-    catch { await new Promise(res => setTimeout(res, 2000)); continue; }
+    try { r = await fetch('https://api.anthropic.com/v1/messages', { signal, method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages }) }); j = await r.json(); }
+    catch { if (signal.aborted) throw new Error('The tutor took too long. Press Try again to resend your working.'); await new Promise(res => setTimeout(res, 2000)); continue; }
     if (r.ok) return (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('');
     const msg = (j.error && j.error.message) || '';
     if (/credit balance/i.test(msg)) throw new Error('Your API account is out of credit — top up at console.anthropic.com, then press Try again.');
@@ -1540,7 +1541,12 @@ function ttMsgHTML(s, m, i) {
     else if (kind === 'state') h += `<details style="margin:8px 0"><summary><b>💾 State block</b> — saved; your next session for this module starts from it</summary><button class="chip sm" data-ttcopy="${key}">Copy</button><pre class="tcode">${esc(src)}</pre></details>`;
     else h += `<pre class="tcode">${esc(src)}</pre>`;
   }
-  return `<div class="tmsg ai">${h + ttMd(m.text.slice(pos))}</div>`;
+  const q = m.checkpoint;
+  const body = h + ttMd(m.text.slice(pos));
+  const pending = last && q?.question && !m.text.includes(q.question)
+    ? '<p><b>Quick check</b></p>' + ttMd(q.question) + (!TT.busy && q.options?.length
+      ? '<div class="row">' + q.options.map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '') : '';
+  return `<div class="tmsg ai">${body + pending}</div>`;
 }
 let tutorBrainCache;
 async function tutorBrainContext(session) {
@@ -1623,17 +1629,47 @@ function ttAnswerKey(s) {
 // Abdul's own photos: hand them to his Notes Crawler Mac (photo drop + tutor sync) and wait for its reply
 async function ttMacMark(s, imgs) {
   if (studyAccount()?.player_id !== 'phkl7h4bgoimvwup21f' || !window.ubPull || !window.ubPushNow) return false;
-  const u = s.msgs[s.msgs.length - 1]; if (!u || u.role !== 'user') return false;
+  const u = s.msgs.at(-1); if (!u || u.role !== 'user') return false;
   const code = 'mac' + [...crypto.getRandomValues(new Uint8Array(30))].map(b => (b % 36).toString(36)).join('');
+  const photo = (path, body) => fetch(TT_RELAY + '/photo/' + path, {
+    method: 'POST', signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+  });
   try {
-    for (const img of imgs) { const r = await fetch(TT_RELAY + '/photo/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, img }) }); if (!r.ok) return false; }
-    u.mac = { code, n: imgs.length }; s.updated = Date.now(); ttSave(); await window.ubPushNow();
-    for (let i = 0; i < 22; i++) {   // about 90 s
-      await new Promise(r => setTimeout(r, 4000)); await window.ubPull();
-      if (ttSessions()[s.id]?.msgs.at(-1)?.role === 'assistant') return true;   // the Mac's reply arrived through sync
+    for (const img of imgs) {
+      const r = await photo('send', { code, img });
+      if (!r.ok) return false;
     }
-  } catch { /* offline or Mac asleep: the website marks it instead */ }
-  return false;
+  } catch { return false; }
+  u.mac = { code, n: imgs.length }; s.updated = Date.now(); ttSave(); await window.ubPushNow();
+  const until = Date.now() + 90_000;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, 3000)); await window.ubPull();
+    const current = ttSessions()[s.id];
+    if (current?.msgs.at(-1)?.role === 'assistant' && current.msgs.at(-2)?.mac?.code === code) return true;
+    if (current?.msgs.at(-1)?.mac?.failed && current.msgs.at(-1).mac.code === code) return false;
+  }
+  const r = await photo('take', { code }); // either the website or Mac can claim the queued photos, once
+  if (r.ok && (await r.json()).imgs?.length === imgs.length) return false;
+  throw new Error('The Mac may still be marking your photo. Wait for its reply to sync before trying again.');
+}
+function tutorBacktrack(text) {
+  return /\b(?:go|take me|step) back(?: over| to| (?:one|a|1) step)?\b|^\W*(?:please )?(?:continue|start|restart|teach me) (?:teaching me )?from\b/i.test(text);
+}
+function tutorNotesOnly(text) {
+  return /\b(?:taking|writing|copying) (?:my |the )?notes\b|\b(?:notes only|no (?:quiz|quick check|questions))\b/i.test(text);
+}
+function ttActiveCheck(s) {
+  const latest = [...s.msgs].reverse().find(m => m.role === 'assistant');
+  if (!latest) return null;
+  if (Object.hasOwn(latest, 'checkpoint')) return latest.checkpoint;
+  return ttReadCheck(latest.text);
+}
+function ttReadCheck(text) {
+  const block = [...text.matchAll(/```question[^\n]*\n([\s\S]*?)```/g)].pop();
+  try {
+    const q = JSON.parse(block?.[1] || 'null');
+    return typeof q?.question === 'string' && q.question.trim() ? q : null;
+  } catch { return null; }
 }
 async function ttSend(text, retry) {
   const s = ttSessions()[TT.sid]; if (!s || TT.busy) return;
@@ -1656,20 +1692,45 @@ async function ttSend(text, retry) {
       return { role: m.role, content };
     });
     const plain = s.msgs.map((m, k) => ({ role: m.role, text: (m.text + ((m.imgs || (m.img ? [1] : [])).length && k < n - 1 ? '\n[Photo(s) of my working were attached here.]' : '')) || '…', imgs: k === n - 1 ? imgs : undefined }));
-    const key = ttAnswerKey(s);   // official answers for the bank question being discussed, so marking never relies on the model's guess
+    const query = s.msgs.at(-1).text;
+    const notesOnly = !imgs.length && tutorNotesOnly(query);
+    const move = !imgs.length && (tutorBacktrack(query) || /^(?:please )?(?:move on|switch (?:to|topics)|new topic|skip\b)/i.test(query));
+    const hint = !imgs.length && /\b(?:hint|help with this question)\b/i.test(query);
+    const pending = move || notesOnly ? null : ttActiveCheck(s);
+    const key = move || notesOnly ? '' : ttAnswerKey(s);
+    const flow = '\n\nLatest turn: ' + (notesOnly
+      ? 'Answer the clarification in Notes only. Omit questions and progress boilerplate.'
+      : move ? 'Go to the requested step and drop the old check.'
+      : hint ? 'Give one hint and keep this same check open.'
+      : 'Follow the latest request and only mark an actual answer.') +
+      (pending ? '\nActive exercise: ' + JSON.stringify(pending) : '');
     const profile = (await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
     if (owner !== browserStudyOwner) return;
-    if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') ttRender(true); return; }
+    if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') { ttRender(true); ttReveal(); } return; }
     if (owner !== browserStudyOwner) return;
-    const rawReply = await ttAsk(studyMarkRule + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key, msgs, studyMarkRule + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key, plain);
+    const rawReply = await ttAsk(studyMarkRule + flow + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key, msgs, studyMarkRule + flow + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key, plain);
     if (owner !== browserStudyOwner) return;
     const t = recordTutorFeedback(s,n,rawReply);
-    s.msgs.push({ role: 'assistant', text: t || '(no reply)' });
+    const grade = !move && !notesOnly && !hint ? rawReply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase() : '';
+    const checkpoint = notesOnly ? null : (hint || grade === 'attempt') && pending ? pending : ttReadCheck(t);
+    const reply = notesOnly || hint ? t.replace(/```question[^\n]*\n[\s\S]*?```/g, '') : t;
+    const cleaned = reply.replace(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:Question for you|Quick check)[:?]?(?:\*\*)?\s*(?=\n(?:\s*\n)*(?:---|(?:\*\*)?Source:)|\s*$)/gim, '').trim();
+    const current = ttSessions()[s.id] || s;
+    current.msgs.push({ role: 'assistant', text: cleaned || t, checkpoint, ...(grade ? { brainGrade: grade } : {}) });
+    current.updated = Date.now();
     const st = [...t.matchAll(/```state[^\n]*\n([\s\S]*?)```/g)].pop(); if (st) s.state = st[1].trim();
     s.updated = Date.now(); ttSave(); TT.lastImgs = [];
   } catch (e) { if (owner !== browserStudyOwner) return; TT.err = (e && e.message) || 'The tutor could not answer.'; }
   TT.busy = false;
-  if (TT.sid === s.id && location.hash === '#tutor') ttRender(true);
+  if (TT.sid === s.id && location.hash === '#tutor') { ttRender(true); if (!TT.err) ttReveal(); }
+}
+function ttReveal() {
+  const el = [...document.querySelectorAll('.tmsg.ai')].at(-1);
+  if (!el?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const blocks = [...el.children];
+  blocks.forEach((block, i) => block.animate([{ opacity: 0 }, { opacity: 1 }], {
+    delay: 70 * Math.min(i, 15), duration: 130, fill: 'backwards'
+  }));
 }
 async function ttAddFiles(files, note) {
   const fs = [...files].filter(f => f.type.startsWith('image/'));
@@ -2035,11 +2096,11 @@ function wireCalendar(main) {
     if (changed) { savePT(); savePersonal('ub.plan.off', off); }
     return changed;
   }
-  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(m.mac ? { mac: m.mac } : {}) })) });
+  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(Object.hasOwn(m, 'checkpoint') ? { checkpoint: m.checkpoint } : {}), ...(m.brainGrade ? { brainGrade: m.brainGrade } : {}), ...(m.mac ? { mac: m.mac } : {}) })) });
   function localTutor() { const T = ttSessions(), out = {}; Object.values(T).sort((a, b) => b.updated - a.updated).slice(0, 30).forEach(s => out[s.id] = slimSession(s)); return out; }
   function applyTutor(remote) {
     const T = ttSessions(); let changed = false;
-    for (const [id, r] of Object.entries(remote || {})) { const l = T[id]; if (!l || (r.updated || 0) > (l.updated || 0)) { T[id] = Object.assign({}, r, { digest: (l && l.digest) || (MODS[r.mod] ? ttDigest(MODS[r.mod], r.topic) : '') }); changed = true; } }
+    for (const [id, r] of Object.entries(remote || {})) { const l = T[id]; if (!l || (r.updated || 0) > (l.updated || 0)) { T[id] = Object.assign({}, r, { msgs: (r.msgs || []).map((m, i) => l?.msgs[i]?.text === m.text ? { ...l.msgs[i], ...m } : m), digest: (l && l.digest) || (MODS[r.mod] ? ttDigest(MODS[r.mod], r.topic) : '') }); changed = true; } }
     if (changed) savePersonal('ub.tutor', T);
     return changed;
   }
