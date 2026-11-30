@@ -1733,7 +1733,12 @@ async function ttSend(text, retry) {
     const signal = AbortSignal.timeout(45_000);
     const marking = pending && !move && !notesOnly && !hint &&
       !(!imgs.length && /^(?:why|how|what|can|could|explain|show me)\b/i.test(query));
-    const verdict = reply => reply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase();
+    const verdict = reply => {
+      const marker = reply.match(/\[\[study:(solved|attempt)\]\]/i)?.[1]?.toLowerCase();
+      if (marker || !marking) return marker;
+      if (/^\s*(?:[#>*]+\s*)?✅\s*\**(?:correct|right)\b/i.test(reply)) return 'solved';
+      if (/^\s*(?:[#>*]+\s*)?(?:❌|⚠️?)\s*\**(?:incorrect|not quite|partial(?:ly)?|wrong)\b/i.test(reply)) return 'attempt';
+    };
     let rawReply = await ttAsk(system, msgs, freeSystem, plain, signal);
     if (owner !== browserStudyOwner) return;
     if (marking && !verdict(rawReply) && !signal.aborted) {
