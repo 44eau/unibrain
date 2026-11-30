@@ -1508,7 +1508,8 @@ function ttMsgHTML(s, m, i) {
     else if (kind === 'mermaid') h += `<div class="tmer" data-src="${esc(src)}"></div>`;
     else if (kind === 'question') {
       let q = null; try { q = JSON.parse(src); } catch {}
-      if (q && Array.isArray(q.options)) h += last && !TT.busy ? `<div class="row" style="margin-top:12px">${q.options.slice(0, 4).map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : `<div class="meta" style="margin-top:6px">Options: ${q.options.map(esc).join(' · ')}</div>`;
+      if (q && Array.isArray(q.options) && q.options.length) h += last && !TT.busy ? `<div class="row" style="margin-top:12px">${q.options.slice(0, 4).map(o => `<button class="chip" data-ttans="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : `<div class="meta" style="margin-top:6px">Options: ${q.options.map(esc).join(' · ')}</div>`;
+      else if (typeof q?.question === 'string' && q.question.trim() && !m.text.slice(0, mt.index).includes(q.question.trim())) h += ttMd(q.question);
     }
     else if (kind === 'markscheme') h += answered ? `<details style="margin:8px 0"><summary>Mark scheme</summary><pre class="tcode">${esc(src)}</pre></details>` : '<div class="tcode" style="white-space:normal">🔒 Mark scheme hidden until you send your answers.</div>';
     else if (kind === 'latex' || kind === 'tex') h += `<div style="margin:8px 0"><b>Practice paper</b> <button class="chip sm" data-ttcopy="${key}">Copy</button> <button class="chip sm" data-ttdl="${key}">Download .tex</button><pre class="tcode">${esc(src)}</pre></div>`;
@@ -1933,7 +1934,7 @@ function wireCalendar(main) {
     if (changed) { savePT(); savePersonal('ub.plan.off', off); }
     return changed;
   }
-  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!m.img })) });
+  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length) })) });
   function localTutor() { const T = ttSessions(), out = {}; Object.values(T).sort((a, b) => b.updated - a.updated).slice(0, 30).forEach(s => out[s.id] = slimSession(s)); return out; }
   function applyTutor(remote) {
     const T = ttSessions(); let changed = false;
