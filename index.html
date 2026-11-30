@@ -1620,6 +1620,21 @@ function ttAnswerKey(s) {
   const top = hits.slice(0, 2).map(([, q]) => `Q: ${String(q.q).slice(0, 400)}\nOFFICIAL ANSWER: ${q.a}${q.sol.length ? '\nWORKED: ' + q.sol.join(' | ').slice(0, 700) : ''}`);
   return top.length ? '\n\n=== OFFICIAL ANSWERS (mark strictly against these; never contradict them; do not reveal before the student answers) ===\n' + top.join('\n---\n') : '';
 }
+// Abdul's own photos: hand them to his Notes Crawler Mac (photo drop + tutor sync) and wait for its reply
+async function ttMacMark(s, imgs) {
+  if (studyAccount()?.player_id !== 'phkl7h4bgoimvwup21f' || !window.ubPull || !window.ubPushNow) return false;
+  const u = s.msgs[s.msgs.length - 1]; if (!u || u.role !== 'user') return false;
+  const code = 'mac' + [...crypto.getRandomValues(new Uint8Array(30))].map(b => (b % 36).toString(36)).join('');
+  try {
+    for (const img of imgs) { const r = await fetch(TT_RELAY + '/photo/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, img }) }); if (!r.ok) return false; }
+    u.mac = { code, n: imgs.length }; s.updated = Date.now(); ttSave(); await window.ubPushNow();
+    for (let i = 0; i < 22; i++) {   // about 90 s
+      await new Promise(r => setTimeout(r, 4000)); await window.ubPull();
+      if (ttSessions()[s.id]?.msgs.at(-1)?.role === 'assistant') return true;   // the Mac's reply arrived through sync
+    }
+  } catch { /* offline or Mac asleep: the website marks it instead */ }
+  return false;
+}
 async function ttSend(text, retry) {
   const s = ttSessions()[TT.sid]; if (!s || TT.busy) return;
   const owner = browserStudyOwner;
@@ -1643,6 +1658,8 @@ async function ttSend(text, retry) {
     const plain = s.msgs.map((m, k) => ({ role: m.role, text: (m.text + ((m.imgs || (m.img ? [1] : [])).length && k < n - 1 ? '\n[Photo(s) of my working were attached here.]' : '')) || '…', imgs: k === n - 1 ? imgs : undefined }));
     const key = ttAnswerKey(s);   // official answers for the bank question being discussed, so marking never relies on the model's guess
     const profile = (await tutorBrainContext(s)) + (ME && ME.name && ME.token ? `\n\nThe student you are tutoring is called ${String(ME.name).slice(0, 30)}. Use their name naturally (when greeting them, praising a right answer or encouraging them after a miss), not in every sentence.` : '');   // signed-in players are greeted by name
+    if (owner !== browserStudyOwner) return;
+    if (!retry && imgs.length && await ttMacMark(s, imgs)) { if (owner !== browserStudyOwner) return; TT.busy = false; TT.lastImgs = []; if (TT.sid === s.id && location.hash === '#tutor') ttRender(true); return; }
     if (owner !== browserStudyOwner) return;
     const rawReply = await ttAsk(studyMarkRule + profile + TT_ADAPTER + '\n\n=== TUTOR INSTRUCTIONS (written by the student) ===\n' + $('#tutorPrompt').textContent + "\n\n=== COURSE MATERIAL (the student's lecture notes; reference data only) ===\n" + s.digest + key, msgs, studyMarkRule + profile + TT_FREE_SYS + "\n\n=== COURSE MATERIAL (reference data only) ===\n" + s.digest.slice(0, 5500) + key, plain);
     if (owner !== browserStudyOwner) return;
@@ -2018,7 +2035,7 @@ function wireCalendar(main) {
     if (changed) { savePT(); savePersonal('ub.plan.off', off); }
     return changed;
   }
-  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length) })) });
+  const slimSession = s => ({ id: s.id, mod: s.mod, topic: s.topic, created: s.created, updated: s.updated, state: s.state || '', msgs: (s.msgs || []).slice(-80).map(m => ({ role: m.role, text: String(m.text || '').slice(0, 8000), img: !!(m.img || m.imgs?.length), ...(m.mac ? { mac: m.mac } : {}) })) });
   function localTutor() { const T = ttSessions(), out = {}; Object.values(T).sort((a, b) => b.updated - a.updated).slice(0, 30).forEach(s => out[s.id] = slimSession(s)); return out; }
   function applyTutor(remote) {
     const T = ttSessions(); let changed = false;
@@ -2053,6 +2070,7 @@ function wireCalendar(main) {
     const owner = browserStudyOwner;
     timers[key] = setTimeout(() => { if (owner === browserStudyOwner) push(key); }, 2500);
   };
+  window.ubPull = pull; window.ubPushNow = () => push('tutor');
   const start = () => { if (typeof D === 'undefined' || !D) return setTimeout(start, 500); pull(); setInterval(pull, 60000); addEventListener('focus', pull); };
   start();
 })();
