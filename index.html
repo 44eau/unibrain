@@ -1445,7 +1445,7 @@ async function ttFree(system, messages, signal) {
   if (!TT_RELAY) throw new Error('The free tutor is still being set up — check back soon, or add your own Claude key above.');
   for (let i = 0; i < 3; i++) {
     let r, j;
-    try { r = await fetch(TT_RELAY, { signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages }) }); j = await r.json(); }
+    try { r = await fetch(TT_RELAY, { signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages, player_id: ME.id, token: ME.token }) }); j = await r.json(); }
     catch { if (signal.aborted) throw new Error('The tutor took too long. Press Try again to resend your working.'); await new Promise(res => setTimeout(res, 2000)); continue; }
     if (r.ok) return j.text || '';
     if (r.status === 503 && i < 2) { await new Promise(res => setTimeout(res, 4000 * (i + 1))); continue; }
@@ -2416,27 +2416,27 @@ function wireCalendar(main) {
     const pinSet = get('ub.pinset', false);
     const form = mode === 'me'
       ? `<h2 style="margin:0 0 6px">${esc(ME.name)}</h2><p class="meta">This browser remembers you. ${pinSet ? 'Your sign-in PIN is set, so you can also sign in on other devices.' : 'Set a PIN so you can sign in on your phone or another computer.'}</p>
-         <input id="aPin" class="search" inputmode="numeric" maxlength="6" placeholder="${pinSet ? 'New 4–6 digit PIN' : 'Choose a 4–6 digit PIN'}">
+         <input id="aPin" class="search" inputmode="numeric" maxlength="8" placeholder="${pinSet ? 'New 4–8 digit PIN' : 'Choose a 4–8 digit PIN'}">
          <button class="chip go" id="aGo" style="width:100%;margin-top:12px;padding:11px">${pinSet ? 'Change PIN' : 'Set PIN'}</button>
          <button class="chip" id="aOut" style="width:100%;margin-top:8px">Sign out on this browser</button>`
       : `<h2 style="margin:0 0 6px">${mode === 'join' ? 'Join' : 'Sign in'}</h2>
-         <p class="meta">${mode === 'join' ? 'Pick a display name and a 4–6 digit PIN. Your quiz points, plan ticks and tutor chats are saved to your account, and this browser remembers you.' : 'Use the name and PIN you chose when you joined.'}</p>
+         <p class="meta">${mode === 'join' ? 'Pick a display name and a 4–8 digit PIN. Your quiz points, plan ticks and tutor chats are saved to your account, and this browser remembers you.' : 'Use the name and PIN you chose when you joined.'}</p>
          <input id="aName" class="search" maxlength="20" placeholder="Your name" autocomplete="nickname">
-         <input id="aPin" class="search" inputmode="numeric" maxlength="6" placeholder="4–6 digit PIN" style="margin-top:8px">
+         <input id="aPin" class="search" inputmode="numeric" maxlength="8" placeholder="4–8 digit PIN" style="margin-top:8px">
          <button class="chip go" id="aGo" style="width:100%;margin-top:12px;padding:11px">${mode === 'join' ? 'Join' : 'Sign in'}</button>
          <button class="chip" id="aSwap" style="width:100%;margin-top:8px;background:none;border:0;color:var(--accent)">${mode === 'join' ? 'Already joined? Sign in' : 'New here? Join'}</button>`;
     box.innerHTML = `<div class="mcard">${form}<button class="chip" id="aLater" style="width:100%;margin-top:4px;background:none;border:0;color:var(--mute)">Not now</button></div>`;
     document.body.appendChild(box);
-    const $b = q => box.querySelector(q), pinOk = v => /^\d{4,6}$/.test(v);
+    const $b = q => box.querySelector(q), pinOk = v => /^\d{4,8}$/.test(v);
     $b('#aLater').onclick = () => { put('ub.skip', Date.now()); box.remove(); };
     $b('#aSwap') && ($b('#aSwap').onclick = () => openAccount(mode === 'join' ? 'login' : 'join'));
     $b('#aOut') && ($b('#aOut').onclick = async () => { if (!confirm('Sign out on this browser? Your account stays saved; sign back in with your name and PIN.')) return; ['ub.pid', 'ub.lbtok', 'ub.reg', 'ub.name', 'ub.pinset'].forEach(k => { try { localStorage.removeItem(k); } catch {} }); await window.ubEndActivityVisit?.(); location.reload(); });
     $b('#aGo').onclick = async () => {
       const b = $b('#aGo'), pin = ($b('#aPin').value || '').trim(), name = (($b('#aName') || {}).value || '').trim().replace(/\s+/g, ' ');
-      if (!pinOk(pin)) { toast('The PIN must be 4 to 6 digits'); return; }
+      if (!pinOk(pin)) { toast('The PIN must be 4 to 8 digits'); return; }
       b.disabled = true;
       try {
-        if (mode === 'me') { await post('/leaderboard/setpin', { player_id: ME.id, token: ME.token, pin }); put('ub.pinset', true); toast('PIN saved'); }
+        if (mode === 'me') { const current_pin = pinSet ? (prompt('Enter your current PIN to change it') || '').trim() : ''; if (pinSet && !current_pin) { b.disabled = false; return; } await post('/leaderboard/setpin', { player_id: ME.id, token: ME.token, pin, current_pin }); put('ub.pinset', true); toast('PIN saved'); }
         else if (mode === 'join') { await register(name); await post('/leaderboard/setpin', { player_id: ME.id, token: ME.token, pin }); put('ub.pinset', true); toast('Welcome, ' + name); }
         else { setMe(await post('/leaderboard/login', { name, pin })); put('ub.pinset', true); toast('Signed in as ' + ME.name); await pull(); }
         box.remove(); drawAcct(); render();
