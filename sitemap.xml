@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://44eau.github.io/unibrain/</loc><changefreq>daily</changefreq></url>
-  <url><loc>https://44eau.github.io/unibrain/privacy.html</loc><changefreq>yearly</changefreq></url>
-  <url><loc>https://44eau.github.io/unibrain/terms.html</loc><changefreq>yearly</changefreq></url>
   <url><loc>https://44eau.github.io/unibrain/jad/</loc><changefreq>daily</changefreq></url>
 </urlset>

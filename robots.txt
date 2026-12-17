@@ -1,4 +1,6 @@
 User-agent: *
-Allow: /
+Disallow: /index.html
+Disallow: /404.html
+Allow: /jad/
 
 Sitemap: https://44eau.github.io/unibrain/sitemap.xml
