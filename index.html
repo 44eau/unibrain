@@ -2165,8 +2165,8 @@ async function ttPhonePoll() {
   try {
     while (TT.phone && Date.now() < TT.phone.until && location.hash === '#tutor' && TT.sid) {
       try {
-        const r = await fetch(TT_RELAY + '/photo/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: TT.phone.code }) });
-        const j = await r.json();
+        const r = await fetch(TT_RELAY + '/photo/take', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: TT.phone.code, id: TT.phone.takeId || (TT.phone.takeId = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g,'-').replace(/\//g,'_')) }) });
+        const j = await r.json(); if (r.ok) TT.phone.takeId = null;
         if (j.imgs && j.imgs.length) await ttAddFiles(j.imgs.map(b => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' })),
           `📱 ${j.imgs.length} photo${j.imgs.length === 1 ? '' : 's'} arrived from your phone. Press ↑ to send.`);
       } catch { /* offline for a moment: keep waiting */ }
