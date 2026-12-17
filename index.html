@@ -411,7 +411,7 @@ details.unit,.qrow{border-left:1px solid var(--line)}
   <footer class="foot">
     <p><b>Abdul Alkhalil's Engineering Notes</b>: revision material for first-year Mechanical Engineering at the University of Glasgow, built from my own lecture notes with Notes Crawler. Not an official University of Glasgow resource.</p>
     <p>© 2026 Abdul Alkhalil. All rights reserved.</p>
-    <p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="mailto:3216946a@student.gla.ac.uk">Contact</a></p>
+    <p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="privacy.html#contact">Contact</a></p>
   </footer>
 </div>
 <script type="text/plain" id="tutorPrompt">
@@ -1935,13 +1935,13 @@ function ttRender(scroll) {
     const last = Object.values(T).filter(x => x.mod === mid && x.state).sort((a, b) => b.updated - a.updated)[0];
     const topics = [...new Set(m.secs.flatMap(sc => (sc.chap || []).map(c => c.name.replace(/^L\d+\s+/, ''))).concat(m.secs.map(sc => topicName(sc.name)).filter(Boolean)))];
     const list = Object.values(T).sort((a, b) => b.updated - a.updated);
-    main.innerHTML = keyBox + `<div class="card"><h2 style="margin:0 0 4px">One-to-one tutor</h2><div class="meta" style="line-height:1.6">Teaches one small step at a time from the lecture notes, checks you with a question before moving on, and ends with a practice paper and mark scheme.</div>
+    main.innerHTML = `<div class="card"><h2 style="margin:0 0 4px">One-to-one tutor</h2><div class="meta" style="line-height:1.6">Teaches one small step at a time from the lecture notes, checks you with a question before moving on, and ends with a practice paper and mark scheme.</div>
       <div style="display:grid;gap:8px;margin-top:12px"><select id="ttMod" class="search" style="margin:0">${mods.map(x => `<option value="${x.id}" ${x.id === mid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <input id="ttTopic" class="search" style="margin:0" list="ttTopics" autocomplete="off" placeholder="Topic, e.g. Dot product, Thévenin, Friction"><datalist id="ttTopics">${topics.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
       ${last ? `<label class="meta"><input type="checkbox" id="ttResume" checked> Continue from my last state block for this module (${esc(last.topic)})</label>` : ''}
       <button class="chip go big" id="ttStart">Start session</button></div></div>
       ${window.ubProfile?.recommendationHTML('tutor', mid) || ''}
-      ${list.length ? `<div class="card"><div class="label" style="margin-top:0">Past sessions (this browser)</div>${list.map(x => `<div class="qrow" style="--acc:#6f62ff"><div style="flex:1;min-width:0"><b>${esc((MODS[x.mod] || {}).name || '')}</b> · ${esc(x.topic)}<div class="meta">${new Date(x.updated).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${x.msgs.length} messages${x.state ? ' · state saved' : ''}</div></div><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="chip sm" data-ttopen="${x.id}">Open</button><button class="chip sm" data-ttdel="${x.id}">Delete</button></span></div>`).join('')}</div>` : ''}`;
+      ${list.length ? `<div class="card"><div class="label" style="margin-top:0">Past sessions (this browser)</div>${list.map(x => `<div class="qrow" style="--acc:#6f62ff"><div style="flex:1;min-width:0"><b>${esc((MODS[x.mod] || {}).name || '')}</b> · ${esc(x.topic)}<div class="meta">${new Date(x.updated).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${x.msgs.length} messages${x.state ? ' · state saved' : ''}</div></div><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="chip sm" data-ttopen="${x.id}">Open</button><button class="chip sm" data-ttdel="${x.id}">Delete</button></span></div>`).join('')}</div>` : ''}` + keyBox;
     window.ubProfile?.wire(main);
     $('#ttMod').onchange = e => { TT.mod = e.target.value; ttRender(); };
     $('#ttStart').onclick = () => {
