@@ -240,3 +240,81 @@ function parseNum(v) {
   return m ? parseFloat(m[1]) * Math.pow(10, +(m[2] || m[3] || 0)) : NaN;
 }
 
+
+function tutorQuestion(text) {
+  for (const block of [...text.matchAll(/```(question|json)[^\n]*\n([\s\S]*?)```/gi)].reverse()) {
+    try {
+      const { question, options, bank } = JSON.parse(block[2]);
+      if (typeof question === 'string' && question.trim() && (Array.isArray(options) || block[1].toLowerCase() === 'question')) return {
+        question: question.trim().slice(0, 1000),
+        options: Array.isArray(options) ? options.filter(o => typeof o === 'string').slice(0, 4) : [],
+        bank: typeof bank === 'string' ? bank : ''
+      };
+    } catch {}
+  }
+  return null;
+}
+
+function readNumberedTutorQuestion(m) {
+  return m.checkpoint || tutorQuestion(m.text) || tutorVisibleCheck(m.text);
+}
+
+// daily: the app's weighted "Today's plan" bar, or '' (the website has no plan fractions).
+// Bars only on lesson replies (astra-tutor.md: no bars in casual, rest or admin replies).
+function tutorRevisionDisplay(text, session, module, profile, order, index, daily = '') {
+  const first = order?.[0], next = order?.[1];
+  if (first && next && module === first) {
+    text = text.replace(/(^[ \t]*(?:#{1,6}\s+)?\*{0,2}What (?:comes|is) after Materials(?: 1)?\?\*{0,2}[ \t]*\n)([\s\S]*?)(?=^[ \t]*(?:---+$|#{1,6}\s|\*\*[^*\n]+\*\*\s*$|[✍🧠]|(?:\*\*)?Source:)|(?![\s\S]))/gim,
+      (_all, title) => title + '\n**' + next + '** is your next full revision module after **' + first + '**.\n\n');
+  }
+  const lines = /^(?:[ \t]*\*{0,2})(?:Today['’]s [^\n]*?\d+\s*%\s*done|Current topic:[^\n]*?\d+\s*%\s*done)[^\n]*(?:\n[ \t]*[🟩⬜ ]+)?[ \t]*$/gimu;
+  const plan = /^[ \t]*\*{0,2}Today['’]s plan [▰▱][^\n]*$/gim;
+  const hadBars = /(?:Today['’]s|Current topic:)[^\n]*\d+\s*%\s*done|Today['’]s plan [▰▱]/i.test(text);
+  const lesson = hadBars || /worked example|write this down|memorise from it/i.test(text);
+  if (!lesson) return text;
+  text = text.replace(lines, '').replace(plan, '');
+  const bars = daily ? [daily] : [];
+  const out = () => bars.length ? bars.join('\n\n') + '\n\n' + text.trimStart() : text;
+  if (profile?.module !== module) return out();
+  const meter = (done, total) => {
+    const pct = Math.round(100 * done / total);
+    const green = Math.round(10 * done / total);
+    return pct + '% done** ' + '🟩'.repeat(green) + '⬜'.repeat(10 - green);
+  };
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+  if (!daily && profile.date === day && profile.daily?.total > 0) {
+    bars.push('**Today’s ' + module.replace(/ 1$/, '') + ' · ' + meter(profile.daily.done, profile.daily.total));
+  }
+  const topic = profile.topic;
+  if (topic?.steps?.length && new RegExp(topic.match, 'i').test(text.slice(0, 3500))) {
+    const solved = session.msgs.slice(0, index + 1).filter(m => m.brainGrade === 'solved')
+      .map(m => m.tutorSkill || m.courseResult?.skill || '');
+    const checked = new Set();
+    let done = 0;
+    for (const step of topic.steps) {
+      if (step.done) { done++; continue; }
+      const found = solved.findIndex((skill, i) => !checked.has(i) && new RegExp(step.match, 'is').test(skill));
+      if (found >= 0) { checked.add(found); done++; }
+    }
+    bars.push('**Current topic: ' + topic.label + ' · ' + meter(done, topic.steps.length));
+  }
+  return out();
+}
+
+// Merges newer remote tutor sessions into T (mutated). Keeps local-only fields and local messages before the remote offset.
+function tutorMergeSessions(T, remote, digestOf) {
+  let changed = false;
+  for (const [id, r] of Object.entries(remote || {})) {
+    const l = T[id];
+    if (l && (r.updated || 0) <= (l.updated || 0)) continue;
+    const offset = (r.msgOffset || 0) - (l?.msgOffset || 0);
+    const preserve = offset > 0 && l?.msgs.length >= offset;
+    const msgs = [...(preserve ? l.msgs.slice(0, offset) : []), ...(r.msgs || []).map((m, i) => {
+      const local = l?.msgs[i + offset];
+      return local?.text === m.text ? { ...local, ...m } : m;
+    })];
+    T[id] = { ...l, ...r, msgs, msgOffset: preserve ? l.msgOffset || 0 : r.msgOffset || 0, digest: l?.digest || digestOf(r) };
+    changed = true;
+  }
+  return changed;
+}
